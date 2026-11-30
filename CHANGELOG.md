@@ -1,0 +1,117 @@
+# Changelog
+
+This fork is based on [BIGTREETECH TouchScreenFirmware](https://github.com/bigtreetech/BIGTREETECH-TouchScreenFirmware)
+tag `Vx.x.28` (commit `3c46b69`). It was developed and tested on a **BTT TFT35 V3 (GD32F205)**
+(`BIGTREE_GD_TFT35_V3_0`) connected to Marlin 2.1.3 on a BTT SKR v1.4 Turbo, printing from the TFT SD card and from
+the onboard SD card. Other TFT variants build, but were not tested on hardware.
+
+## Unreleased (2026-12-01)
+
+### Thumbnails
+
+- **PNG thumbnails enabled by default** (`THUMBNAIL_PARSER 2` in `Configuration.h`): the thumbnails written by
+  PrusaSlicer, OrcaSlicer and Cura are shown in the file list and in the Printing menu.
+- **QOI thumbnails** (`; thumbnail_QOI begin WxH LEN`, [QOI specification 1.0](https://qoiformat.org)): new decoder,
+  tried before PNG. QOI decodes about 4x faster than PNG on the TFT35 V3. In PrusaSlicer:
+  *Printer Settings > General > Firmware > G-code thumbnails* = `95x95/QOI`.
+- **Faster file list**:
+  - the search for a thumbnail stops at the first G-code line (it used to read up to 100 KB per file);
+  - the page is drawn first (names and generic icons) and the thumbnails afterwards;
+  - each thumbnail is decoded into a RAM buffer and sent to the LCD in a single window (it used to set one LCD
+    window per pixel, so it was painted line by line); opaque pixels skip alpha blending;
+  - base64 is read in 512-byte blocks (one SD sector) with a bulk decoder (it used to call `f_read()` per byte);
+  - the decoders (base64, inflate, PNG unfilter, QOI) are compiled with `-O2`; the rest stays `-Os`.
+
+  Measured on a TFT35 V3, page of 5 files: ~610 ms with PNG before, ~186 ms with QOI after.
+- **New `config.ini` key** `files_thumbnail` (0/1): disables the thumbnails in the file list (the Printing menu
+  preview is not affected). `PARA_SIGN` and `CONFIG_FLASH_SIGN` changed, so the settings are reset once: copy
+  `config.ini` to the SD card together with the firmware.
+- pngle: gamma correction compiled out (`PNGLE_NO_GAMMA_CORRECTION`). It never ran (nothing calls
+  `pngle_set_display_gamma()`) but pulled `pow()`/`floor()` in double precision into the build: 5 KB less flash,
+  same image.
+- The G-code file is now closed after reading its thumbnail.
+- `DEBUG_THUMB_TIMING` (build flag, off by default): toasts with the time spent per thumbnail.
+
+### Settings backup
+
+- **Backup** button in the Settings menu: writes every setting in use (internal flash plus the strings stored in
+  SPI flash) to `config_backup.ini` on the TFT SD card (or USB drive), in `config.ini` format. Rename it to
+  `config.ini` to import it back. Disabled while printing.
+
+### Load/Unload menu getting stuck ("Busy processing, please wait...")
+
+Two causes, both fixed:
+
+- **Host prompt hidden by a reminder.** `M701` only returns `ok` after Marlin gets an answer to its
+  "Purge more / Continue" host prompt. A TFT reminder could replace that prompt, so the answer was never sent.
+  Host prompts with buttons are now tracked until answered (`M876`/`M108`) or closed by Marlin (`prompt_end`), and a
+  touch in the Load/Unload menu shows the pending prompt again. As a last resort, after 90 s without `ok` the menu
+  offers to send "Continue" (`M876 S1` + `M108`).
+- **Lost `ok`.** A gcode whose `ok` was lost stayed pending forever: the ACK timeout only fired after 15 s without
+  receiving anything, which never happens with temperature auto report. A pending gcode with no `ok` and no
+  `busy:` for 30 s (`ACK_LOST_TIMEOUT`) is now released. The Monitoring menu shows the count
+  ("Pending gcodes: N (lost M)").
+- The Load/Unload menu no longer blocks Back, heat, cooldown, nozzle selection or the temperature while an
+  unrelated gcode is pending (e.g. right after a print). It still shows the reminder while its own load/unload is
+  running or a Marlin prompt is pending.
+
+### Heating window
+
+A full screen window opens over the Printing menu while Marlin waits for the heaters, printing from the TFT media or
+from the onboard media:
+
+- nozzle and bed: current/target temperature, progress bar, estimated time left (from the heating rate of the last
+  30 s, smoothed) and a check mark when the target is reached;
+- countdown row for the **G29 heat soak** of Marlin 2.1.3 (`PREHEAT_BEFORE_LEVELING` + `LEVELING_HEAT_SOAK_TIME`) and
+  for long `G4` dwells (30 s or more, with the text of the last `M117`);
+- **Hide** closes it until the next print. The window only observes: it never sends a gcode.
+
+How the wait is detected:
+
+- Marlin ends the temperature line with ` W:<seconds>` (or ` W:?`) during any heating wait, and sends
+  `Heat soak for <N>s` when the soak starts;
+- printing from the TFT media, a queue with one entry per gcode sent and still without `ok` tells which gcode Marlin
+  is executing (`M190`, `M109` or `G4`);
+- the `//action:notification Heat Soak <N>s` that Marlin sends every second during the soak is filtered (otherwise
+  it would create hundreds of toasts and fill the notification list).
+
+Recommended Marlin options: `HOST_KEEPALIVE_FEATURE` (2 s), `BUSY_WHILE_HEATING`, `AUTO_REPORT_TEMPERATURES`,
+`HOST_ACTION_COMMANDS` with `HOST_PROMPT_SUPPORT` and `HOST_STATUS_NOTIFICATIONS`. The heat soak filter expects
+`LCD_LANGUAGE en`.
+
+The window uses new drawing primitives (`API/UI/ui_widgets.c`: rounded rectangle, progress bar, icons with 2-bit
+alpha, 8x16 sans serif text) and built-in assets (`API/UI/ui_assets.c`, ~4.3 KB of flash): two 8x16 sans serif
+fonts and five icons. Only the firmware binary is needed (no SPI flash update). Positions and colors come from
+`API/UI/layout_heating.h`.
+
+Texts go through the language system. New labels: `HEAT_WAIT_TITLE`, `HEAT_WAIT_HIDE`, `HEAT_WAIT_LEFT`
+(`"%s left"`), `HEAT_WAIT_DWELL` and `HEAT_WAIT_SOAK` (`"Settling the bed (%d min)"`). They are in English in every
+language except Portuguese (`pt`) and Brazilian Portuguese (`br`). `LANGUAGE_FLASH_SIGN` and the version of all
+language packs changed: load a language pack again after updating. A label with an unexpected format falls back to
+the built-in English text.
+
+Known limitation: the built-in 8x16 font covers ASCII, the Portuguese accented letters and the degree sign. Other
+characters of a translated label are drawn as `?` (the title uses the regular font and is not limited).
+
+### Languages
+
+- Brazilian Portuguese (`br`) review: buttons in the infinitive, "Bico" instead of "Hotend", untranslated labels
+  translated, a broken `\n` fixed. Icon labels kept within 10 characters (120 px with the 12 px font).
+
+### Flash and RAM (BIGTREE_GD_TFT35_V3_0)
+
+| | Flash | RAM |
+|---|---|---|
+| Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
+| This fork | 224,608 B (89.9%) | 83,024 B (63.3%) |
+
+Most of the extra RAM comes from enabling the PNG parser (the pngle decoder keeps a static 43.9 KB state with the
+32 KB inflate dictionary) and from the 18 KB thumbnail buffer.
+
+## Credits
+
+- Base firmware: BIGTREETECH TouchScreenFirmware contributors (GPL-3.0).
+- The built-in 8x16 fonts are bitmaps derived from **DejaVu Sans Mono** and **DejaVu Sans Mono Bold**
+  ([DejaVu fonts license](https://dejavu-fonts.github.io/License.html), based on the Bitstream Vera license).
+- QOI format: Dominic Szablewski, [qoiformat.org](https://qoiformat.org) (the decoder in `ui_draw.c` is a new
+  implementation of the specification).
