@@ -9,12 +9,22 @@
 
 Important information related to BigTreeTech's TFT touchscreen 3D printer controllers
 
+> **This is a fork** of the BigTreeTech firmware with thumbnail, heating window and stability improvements.
+> See [Differences from Upstream](#differences-from-upstream) and [CHANGELOG.md](CHANGELOG.md).
+
 ![TFT35v3 Image with cable](https://user-images.githubusercontent.com/54359396/115433717-25a5e800-a208-11eb-9bd1-8a66b4780cf7.png)
 
 <!-- omit in toc -->
 
 ## Table of Contents
 
+- [Differences from Upstream](#differences-from-upstream)
+  - [Thumbnails](#thumbnails)
+  - [Heating Window](#heating-window)
+  - [Load/Unload and Lost "ok"](#loadunload-and-lost-ok)
+  - [Settings Backup](#settings-backup)
+  - [Updating from the Upstream Firmware](#updating-from-the-upstream-firmware)
+  - [UI Tools](#ui-tools)
 - [Supported Screens](#supported-screens)
 - [Software Repository](#software-repository)
 - [Marlin Dependencies](#marlin-dependencies)
@@ -60,6 +70,77 @@ Important information related to BigTreeTech's TFT touchscreen 3D printer contro
     - [Connections](#connections)
     - [Firmware](#firmware)
   - [Show more statistics at the end of the print](#show-more-statistics-at-the-end-of-the-print)
+
+## Differences from Upstream
+
+This repository is a fork of [bigtreetech/BIGTREETECH-TouchScreenFirmware](https://github.com/bigtreetech/BIGTREETECH-TouchScreenFirmware),
+based on tag `Vx.x.28`. Everything else in this README still applies. The changes below were developed and tested on
+a **BTT TFT35 V3 (GD32F205)** (`BIGTREE_GD_TFT35_V3_0`) connected to Marlin 2.1.3; see [CHANGELOG.md](CHANGELOG.md)
+for the details and the measurements.
+
+| Area | Change |
+|---|---|
+| Thumbnails | PNG thumbnails enabled by default, new **QOI** thumbnails (about 4x faster to decode), file list about 3x faster, new `files_thumbnail` key |
+| Heating window | Nozzle/bed progress, estimated time left and a countdown for the Marlin 2.1.3 **bed heat soak** (`G29`) and long `G4` dwells |
+| Load/Unload | Fixed the menu getting stuck on "Busy processing, please wait..." (hidden host prompt and lost `ok`) |
+| Settings | **Backup** button: exports the settings in use to `config_backup.ini` |
+| Languages | New labels for the heating window; Brazilian Portuguese pack reviewed |
+| Tools | [`tools/ui`](tools/ui/README.md): layout engine and asset generator for the new screens |
+
+### Thumbnails
+
+- `THUMBNAIL_PARSER` is `2` (Base64 PNG) by default, so the thumbnails written by PrusaSlicer, OrcaSlicer and Cura are
+  shown. TFTs with less than 96 KB of RAM still fall back to the RGB565 parser (see `SanityCheck.h`).
+- **QOI** thumbnails are supported and tried before PNG. In PrusaSlicer set *Printer Settings > General > Firmware >
+  G-code thumbnails* to `95x95/QOI` (for a TFT35, see [Adding Gcode Thumbnails](#adding-gcode-thumbnails) for the other
+  sizes). PNG thumbnails keep working.
+- The file list draws the page first and the thumbnails afterwards, and each thumbnail row goes to the LCD in a single
+  window (it used to be one window per pixel). A page of 5 files on a TFT35 V3 went from ~610 ms (PNG) to ~186 ms
+  (QOI).
+- `config.ini`: `files_thumbnail:0` turns off the thumbnails in the file list (the Printing menu keeps its preview).
+
+### Heating Window
+
+While Marlin waits for the heaters, printing from the TFT media or from the onboard media, a window opens over the
+Printing menu with the nozzle and bed temperatures, progress bars and the estimated time left. With Marlin 2.1.3
+`PREHEAT_BEFORE_LEVELING` + `LEVELING_HEAT_SOAK_TIME`, it also counts down the bed heat soak of `G29`; printing from
+the TFT media it counts down any `G4` of 30 s or more. **Hide** closes it until the next print. The window only reads
+what Marlin reports; it never sends a gcode.
+
+Recommended Marlin options: `HOST_KEEPALIVE_FEATURE`, `BUSY_WHILE_HEATING`, `AUTO_REPORT_TEMPERATURES`,
+`HOST_ACTION_COMMANDS`, `HOST_PROMPT_SUPPORT` and `HOST_STATUS_NOTIFICATIONS`. The filter for the
+"Heat Soak <N>s" status notifications (sent every second during the soak) expects Marlin with `LCD_LANGUAGE en`.
+
+The window texts come from the language packs (labels `heat_wait_*`). The built-in 8x16 font used by the window covers
+ASCII, the Portuguese accented letters and the degree sign; other characters are drawn as `?`.
+
+### Load/Unload and Lost "ok"
+
+- A pending Marlin host prompt (e.g. "Purge more / Continue" at the end of `M701`) is shown again when the screen is
+  touched, instead of a reminder that hid it.
+- A gcode whose `ok` never arrives is released after 30 s without `ok` and without `busy:` from the printer. Before,
+  temperature auto report kept the TFT from ever timing out, and menus could stay blocked for good. The Monitoring
+  menu shows how many were released ("Pending gcodes: N (lost M)").
+- The Load/Unload menu blocks only what it must: Back, heat, cooldown and the temperature work even while another
+  gcode is pending.
+
+### Settings Backup
+
+**Settings > Backup** writes all the settings in use to `config_backup.ini` on the TFT SD card (or USB drive), in
+`config.ini` format. Rename it to `config.ini` to restore it.
+
+### Updating from the Upstream Firmware
+
+- The settings format changed (new `files_thumbnail` key): the settings are reset on the first boot. Copy
+  `config.ini` to the SD card together with the firmware binary (or use **Backup** first and rename the file).
+- The language packs changed (new labels): copy the language file again if you use one.
+- Fonts and icons do not need to be updated: the new ones are built into the firmware.
+
+### UI Tools
+
+The new screens are designed with the layout engine in [`tools/ui`](tools/ui/README.md): a screen described in JSON is
+rendered as a pixel accurate preview (same fonts, same drawing algorithms and RGB565 colors as the TFT) and written as
+a C header with its positions and colors. `gen_ui_assets.py` generates the fonts and icons built into the firmware.
 
 ## Supported Screens
 

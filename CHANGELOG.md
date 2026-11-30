@@ -114,6 +114,11 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   window now has a fixed width in the layout, so `LY_HEATING_TITLE_RECT` no longer depends on the sample text
   (`x1` 346 -> 436; the firmware already clipped the title at that position).
 
+### Documentation
+
+- README: new section [Differences from Upstream](README.md#differences-from-upstream), right after the table of
+  contents, and a note at the top saying that this is a fork.
+
 ### Flash and RAM (BIGTREE_GD_TFT35_V3_0)
 
 | | Flash | RAM |
