@@ -378,5 +378,10 @@
 #define STRING_CONNECT_PROBE          "Povežite ticalo prije pokretanja procesa. Obavezno ga odspojite nakon toga."
 #define STRING_DISCONNECT_PROBE       "Provjerite jeste li odspojili ticalo prije korištenja ove funkcije."
 #define STRING_CALIBRATION            "Kalibriraj"
+#define STRING_HEAT_WAIT_TITLE       "Preparing print"
+#define STRING_HEAT_WAIT_HIDE        "Hide"
+#define STRING_HEAT_WAIT_LEFT        "%s left"
+#define STRING_HEAT_WAIT_DWELL       "Waiting (G4)"
+#define STRING_HEAT_WAIT_SOAK        "Settling the bed (%d min)"
 
 #endif

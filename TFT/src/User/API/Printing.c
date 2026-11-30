@@ -415,6 +415,7 @@ bool startPrintFromRemoteHost(const char * filename)
 
   // always clean infoPrinting first and then set the needed attributes
   clearInfoPrint();
+  heatWaitNewPrint();  // print started outside the TFT (e.g. onboard media by a host)
 
   // we assume infoPrinting is clean, so we need to set only the needed attributes
   infoPrinting.size = 1;  // .size must be different than .cur to avoid 100% progress on TFT
@@ -448,6 +449,7 @@ bool startPrint(void)
 
   // always clean infoPrinting first and then set the needed attributes
   clearInfoPrint();
+  heatWaitNewPrint();  // the "Hide" of the heating window lasts for one print
 
   switch (infoFile.source)
   {

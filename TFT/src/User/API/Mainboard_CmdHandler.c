@@ -1087,6 +1087,7 @@ void sendQueueCmd(void)
             msgText = stripCmdHead(rawMsg);
 
             statusSetMsg("M117", msgText);
+            heatWaitOnM117(msgText);  // heating window: text shown during the next G4
 
             if (MENU_IS_NOT(menuStatus))
               addToast(DIALOG_TYPE_INFO, msgText);
@@ -1599,6 +1600,7 @@ send_cmd:
     //
     infoHost.tx_slots--;
     infoHost.tx_count++;
+    heatWaitOnSent(&cmd_ptr[cmd_base_index]);  // heating window: one entry per gcode without "ok"
     InfoHost_NoteCmdSent();  // start of the lost "ok" timeout
   }
 }  // sendQueueCmd

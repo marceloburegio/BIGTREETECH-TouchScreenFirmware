@@ -65,6 +65,7 @@
 #include "Numpad.h"            // it uses infoSettings
 #include "ST7920_Emulator.h"   // it uses infoSettings
 #include "ui_draw.h"
+#include "ui_widgets.h"
 
 // User/API
 #include "AddonHardware.h"
@@ -76,6 +77,7 @@
 #include "coordinate.h"
 #include "debug.h"
 #include "FanControl.h"
+#include "HeatWait.h"
 #include "FlashStore.h"
 #include "HomeOffsetControl.h"
 #include "HW_Init.h"
@@ -117,6 +119,7 @@
 #include "Fan.h"
 #include "FeatureSettings.h"
 #include "Heat.h"
+#include "HeatWaitMenu.h"
 #include "Home.h"
 #include "LEDColor.h"
 #include "LevelCorner.h"

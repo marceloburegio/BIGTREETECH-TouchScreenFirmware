@@ -378,5 +378,10 @@
 #define STRING_CONNECT_PROBE          "Abaixe a sonda antes de iniciar o ajuste. Levante após terminar."
 #define STRING_DISCONNECT_PROBE       "Certifique-se de que a sonda esteja levantada antes de usar este recurso."
 #define STRING_CALIBRATION            "Calibrar"
+#define STRING_HEAT_WAIT_TITLE       "Preparando a impressão"
+#define STRING_HEAT_WAIT_HIDE        "Ocultar"
+#define STRING_HEAT_WAIT_LEFT        "faltam %s"
+#define STRING_HEAT_WAIT_DWELL       "Aguardando (G4)"
+#define STRING_HEAT_WAIT_SOAK        "Assentando a mesa (%d min)"
 
 #endif

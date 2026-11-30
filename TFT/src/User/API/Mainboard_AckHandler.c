@@ -295,7 +295,14 @@ static inline void hostActionCommands(void)
   {
     uint16_t index = ack_index;  // save the current index for further usage
 
-    if (ack_continue_seen("Time Left"))  // parsing printing time left
+    // "Heat Soak <N>s" arrives every second during the G29 heat soak (Marlin status forwarded by
+    // HOST_STATUS_NOTIFICATIONS). The heating window already shows the countdown (from W:); without this filter
+    // there would be hundreds of toasts and a full notification list.
+    if (strncmp(&ack_cache[index], "Heat Soak", 9) == 0)
+    {
+      // ignorado de proposito
+    }
+    else if (ack_continue_seen("Time Left"))  // parsing printing time left
     {
       // format: "Time Left <XX>h<YY>m<ZZ>s" (e.g. "Time Left 02h04m06s")
       parsePrintRemainingTime((char *)(ack_cache + ack_index));
@@ -652,8 +659,18 @@ void parseAck(void)
         heaterIndex++;
       }
 
+      // " W:<s>" (or " W:?") at the end of the line = Marlin is in a heating wait (M109, M190, G29 preheat or heat
+      // soak). Only the lines of the wait loop have W:, the auto report (M155) does not.
+      if (ack_seen(" W:"))
+        heatWaitOnMarlinW(ack_cache[ack_index] == '?' ? -1 : (int32_t)ack_value());
+
       avoid_terminal = !infoSettings.terminal_ack;
       heatSetNextUpdateTime();  // set next temperature query time or timeout
+    }
+    // start of the G29 heat soak (Marlin 2.1.3, LEVELING_HEAT_SOAK_TIME): "Heat soak for <N>s"
+    else if (ack_starts_with("Heat soak for "))
+    {
+      heatWaitOnSoakStart((int32_t)ack_value());
     }
     // parse and store M114 E, extruder position. Required "M114_DETAIL" in Marlin
     else if (ack_seen("Count E:"))

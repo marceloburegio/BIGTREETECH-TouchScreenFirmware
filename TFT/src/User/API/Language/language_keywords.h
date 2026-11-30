@@ -385,6 +385,11 @@ extern "C" {
 #define LANG_KEY_CONNECT_PROBE          "label_connect_probe:"
 #define LANG_KEY_DISCONNECT_PROBE       "label_disconnect_probe:"
 #define LANG_KEY_CALIBRATION            "label_calibration:"
+#define LANG_KEY_HEAT_WAIT_TITLE         "label_heat_wait_title:"
+#define LANG_KEY_HEAT_WAIT_HIDE          "label_heat_wait_hide:"
+#define LANG_KEY_HEAT_WAIT_LEFT          "label_heat_wait_left:"
+#define LANG_KEY_HEAT_WAIT_DWELL         "label_heat_wait_dwell:"
+#define LANG_KEY_HEAT_WAIT_SOAK          "label_heat_wait_soak:"
 
 #ifdef __cplusplus
 }

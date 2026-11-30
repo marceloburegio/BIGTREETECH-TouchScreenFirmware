@@ -378,5 +378,10 @@
 #define STRING_CONNECT_PROBE          "Bitte Sensor anschließen, bevor der Vorgang gestartet wird. Danach bitte Sensor wieder trennen."
 #define STRING_DISCONNECT_PROBE       "Bitte sicherstellen, dass vor Nutzung dieser Funktion der Sensor getrennt wurde."
 #define STRING_CALIBRATION            "Kalibrierung"
+#define STRING_HEAT_WAIT_TITLE       "Preparing print"
+#define STRING_HEAT_WAIT_HIDE        "Hide"
+#define STRING_HEAT_WAIT_LEFT        "%s left"
+#define STRING_HEAT_WAIT_DWELL       "Waiting (G4)"
+#define STRING_HEAT_WAIT_SOAK        "Settling the bed (%d min)"
 
 #endif

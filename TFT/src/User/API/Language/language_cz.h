@@ -378,5 +378,10 @@
 #define STRING_CONNECT_PROBE          "Před zahájením procesu připojte sondu. Poté ji nezapomeňte odpojit."
 #define STRING_DISCONNECT_PROBE       "Před použitím této funkce se ujistěte, že jste odpojili sondu"
 #define STRING_CALIBRATION            "Kalibrace"
+#define STRING_HEAT_WAIT_TITLE       "Preparing print"
+#define STRING_HEAT_WAIT_HIDE        "Hide"
+#define STRING_HEAT_WAIT_LEFT        "%s left"
+#define STRING_HEAT_WAIT_DWELL       "Waiting (G4)"
+#define STRING_HEAT_WAIT_SOAK        "Settling the bed (%d min)"
 
 #endif

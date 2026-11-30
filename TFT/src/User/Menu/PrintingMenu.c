@@ -662,6 +662,12 @@ void menuPrinting(void)
 
     toggleInfo();
 
+    if (heatWaitShouldShow())  // heating window over the Printing menu
+    {
+      OPEN_MENU(menuHeatWait);
+      break;
+    }
+
     KEY_VALUES key_num = menuKeyGetValue();
 
     switch (key_num)

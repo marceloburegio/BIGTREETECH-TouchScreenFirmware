@@ -378,5 +378,10 @@
 #define STRING_CONNECT_PROBE          "Connect probe before starting the process. Make sure to disconnect it afterwards."
 #define STRING_DISCONNECT_PROBE       "Make sure you have disconnected probe before using this feature."
 #define STRING_CALIBRATION            "Calibrate"
+#define STRING_HEAT_WAIT_TITLE       "Preparing print"
+#define STRING_HEAT_WAIT_HIDE        "Hide"
+#define STRING_HEAT_WAIT_LEFT        "%s left"
+#define STRING_HEAT_WAIT_DWELL       "Waiting (G4)"
+#define STRING_HEAT_WAIT_SOAK        "Settling the bed (%d min)"
 
 #endif

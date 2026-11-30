@@ -378,5 +378,10 @@
 #define STRING_CONNECT_PROBE          "Connetti la probe prima di iniziare il processo. Disconnettila quando finito."
 #define STRING_DISCONNECT_PROBE       "Assicurati che la probe sia disconnessa prima di usare questa funzionalità."
 #define STRING_CALIBRATION            "Calibra"
+#define STRING_HEAT_WAIT_TITLE       "Preparing print"
+#define STRING_HEAT_WAIT_HIDE        "Hide"
+#define STRING_HEAT_WAIT_LEFT        "%s left"
+#define STRING_HEAT_WAIT_DWELL       "Waiting (G4)"
+#define STRING_HEAT_WAIT_SOAK        "Settling the bed (%d min)"
 
 #endif
