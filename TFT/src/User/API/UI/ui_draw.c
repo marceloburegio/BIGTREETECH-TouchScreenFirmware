@@ -10,6 +10,19 @@
   #include "base64.h"
 #endif
 
+// thumbnail decoding hot path compiled for speed (the rest of the file stays -Os).
+// All functions of the path need the same level, or GCC will not inline them into each other.
+#define THUMB_FAST __attribute__((optimize("O2")))
+
+#ifdef DEBUG_THUMB_TIMING  // diagnostic build only
+  THUMB_TIMING thumbTiming;
+  #define THUMB_TIME_START(t)        uint32_t t = OS_GetTimeMs()
+  #define THUMB_TIME_ADD(field, t)   thumbTiming.field += OS_GetTimeMs() - (t)
+#else
+  #define THUMB_TIME_START(t)
+  #define THUMB_TIME_ADD(field, t)
+#endif
+
 #define COLOR_BYTE_SIZE sizeof(uint16_t)  // RGB565 color byte is equal to uint16_t
 
 #ifdef STM32_HAS_FSMC
@@ -215,10 +228,17 @@ static uint16_t modelFileReadHalfword(FIL * fp)
 #define MAX_THUMBNAIL_SEARCH_BLOCKS (100 * 2)
 
 // search for the gcode thumbnail comment signature within the first BLOCKSIZE_THUMBNAIL_SEARCH * MAX_THUMBNAIL_SEARCH_BLOCKS bytes
+//
+// the search also stops at the first line that is not a comment or a blank line.
+// Slicers write thumbnails in the header, before any G-code, so there is no need to scan up to
+// 100 KB of G-code (for every file shown in the list) when the signature is not there.
+// The check only applies when the search starts at the beginning of the file (header scan).
 static bool modelFileFind(FIL * fp, char * find)
 {
   char search_buf[BLOCKSIZE_THUMBNAIL_SEARCH];
   char * cFind = find;
+  bool headerScan = (f_tell(fp) == 0);
+  bool lineStart = headerScan;
 
   dbg_printf("Find: '%s' starting from %d\n", find, f_tell(fp));
 
@@ -234,6 +254,20 @@ static bool modelFileFind(FIL * fp, char * find)
 
     for (char * cSearch = search_buf; cSearch < search_buf + len; cSearch++)
     {
+      if (headerScan)
+      {
+        const char c = *cSearch;
+
+        if (lineStart && c != ';' && c != ' ' && c != '\t' && c != '\r' && c != '\n' &&
+            (uint8_t) c < 0x80)  // (>= 0x80: UTF-8 BOM at the start of the file)
+        {
+          dbg_printf("End of header at %d\n", f_tell(fp) - (search_buf + len - cSearch));
+          return false;  // first G-code line reached: no thumbnail in the header
+        }
+
+        lineStart = (c == '\n') || (lineStart && (c == ' ' || c == '\t' || c == '\r'));
+      }
+
       if (*cSearch == *cFind)
         cFind++;
       else
@@ -278,13 +312,17 @@ static inline uint32_t modelFileReadValue(FIL * fp)
   return 0;
 }
 
-static inline uint32_t modelFileSeekToThumbnailBase64PNG(FIL * fp, uint16_t width, uint16_t height)
+// also used for QOI thumbnails (PrusaSlicer "; thumbnail_QOI begin WxH LEN")
+static inline uint32_t modelFileSeekToThumbnailBase64(FIL * fp, uint16_t width, uint16_t height, bool qoi)
 {
   uint32_t len = 0;
   char buf[32];
 
   // find thumbnail begin marker for the right thumbnail resolution and read the base64 length
-  snprintf(buf, sizeof(buf), "; thumbnail begin %hux%hu ", width, height);
+  if (qoi)
+    snprintf(buf, sizeof(buf), "; thumbnail_QOI begin %hux%hu ", width, height);
+  else
+    snprintf(buf, sizeof(buf), "; thumbnail begin %hux%hu ", width, height);
   dbg_print("Start search\n");
 
   // seek to the beginning of the file as the file pointer was moved during the RGB565 thumbnail search
@@ -310,8 +348,11 @@ static inline uint32_t modelFileSeekToThumbnailBase64PNG(FIL * fp, uint16_t widt
 
 static b64_decoder_t gcode_thumb_b64;
 
-static uint16_t color_alpha_565(const uint8_t r0, const uint8_t g0, const uint8_t b0, const uint8_t r1, const uint8_t g1, const uint8_t b1, const uint8_t alpha)
+static THUMB_FAST uint16_t color_alpha_565(const uint8_t r0, const uint8_t g0, const uint8_t b0, const uint8_t r1, const uint8_t g1, const uint8_t b1, const uint8_t alpha)
 {
+  if (alpha == 255)  // opaque pixel (almost all of them): no blending, no divisions
+    return ((r1 >> 3) << 11) | ((g1 >> 2) << 5) | (b1 >> 3);
+
   const uint8_t r = ((255 - alpha) * r0 + alpha * r1) / 255;
   const uint8_t g = ((255 - alpha) * g0 + alpha * g1) / 255;
   const uint8_t b = ((255 - alpha) * b0 + alpha * b1) / 255;
@@ -319,12 +360,24 @@ static uint16_t color_alpha_565(const uint8_t r0, const uint8_t g0, const uint8_
   return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
 }
 
-static inline void on_draw_png_pixel(pngle_t * pngle, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t rgba[4])
-{
-  GUI_POINT * pos = (GUI_POINT *) pngle_get_user_data(pngle);
+// the thumbnail is decoded into RAM and then sent to the LCD in a single window.
+// Before, every pixel set its own LCD window while decoding, so the icon was painted line by line.
+static uint16_t thumbBuffer[ICON_WIDTH * ICON_HEIGHT];  // 18 KB
 
-  LCD_SetWindow(pos->x + x, pos->y + y, pos->x + x, pos->y + y);
-  LCD_WR_16BITS_DATA(color_alpha_565(0, 0, 0, rgba[0], rgba[1], rgba[2], rgba[3]));
+static inline THUMB_FAST void on_draw_png_pixel(pngle_t * pngle, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t rgba[4])
+{
+  const uint16_t color = color_alpha_565(0, 0, 0, rgba[0], rgba[1], rgba[2], rgba[3]);
+
+  (void) pngle;
+
+  // w x h > 1 only for interlaced PNGs (progressive blocks)
+  for (uint32_t yy = y; yy < y + h && yy < ICON_HEIGHT; yy++)
+  {
+    for (uint32_t xx = x; xx < x + w && xx < ICON_WIDTH; xx++)
+    {
+      thumbBuffer[yy * ICON_WIDTH + xx] = color;
+    }
+  }
 }
 
 typedef struct
@@ -373,7 +426,9 @@ static bool model_Process_Base64PNG(FIL * gcodeFile, void * user_data, pngle_dra
   dbg_printf("Finding BASE64PNG\n");
 
   // find thumbnail block with correct picture size
-  base64_len = modelFileSeekToThumbnailBase64PNG(gcodeFile, ICON_WIDTH, ICON_HEIGHT);
+  THUMB_TIME_START(tSearch);
+  base64_len = modelFileSeekToThumbnailBase64(gcodeFile, ICON_WIDTH, ICON_HEIGHT, false);
+  THUMB_TIME_ADD(search, tSearch);
 
   if (base64_len == 0)
   {
@@ -381,6 +436,8 @@ static bool model_Process_Base64PNG(FIL * gcodeFile, void * user_data, pngle_dra
 
     return false;
   }
+
+  THUMB_TIME_START(tDecode);
 
   // Base64 decode on the fly while reading the PNG
   b64_init(&gcode_thumb_b64, gcodeFile, base64_len);
@@ -418,6 +475,7 @@ static bool model_Process_Base64PNG(FIL * gcodeFile, void * user_data, pngle_dra
   }
 
   pngle_destroy(pngle);
+  THUMB_TIME_ADD(decode, tDecode);
 
   return true;
 
@@ -428,9 +486,33 @@ pngle_new_failed:
   return false;
 }
 
+// send the decoded thumbnail (thumbBuffer) to the LCD in a single window
+static void thumbBufferToLcd(GUI_POINT pos)
+{
+  THUMB_TIME_START(tLcd);
+  LCD_SetWindow(pos.x, pos.y, pos.x + ICON_WIDTH - 1, pos.y + ICON_HEIGHT - 1);
+
+  for (uint16_t i = 0; i < ICON_WIDTH * ICON_HEIGHT; i++)
+  {
+    LCD_WR_16BITS_DATA(thumbBuffer[i]);
+  }
+
+  THUMB_TIME_ADD(lcd, tLcd);
+  #ifdef DEBUG_THUMB_TIMING
+    thumbTiming.found++;
+  #endif
+}
+
 static inline bool model_DirectDisplay_Base64PNG(GUI_POINT pos, FIL * gcodeFile)
 {
-  return model_Process_Base64PNG(gcodeFile, &pos, on_draw_png_pixel, NULL);
+  memset(thumbBuffer, 0, sizeof(thumbBuffer));  // black where the PNG has no pixels
+
+  if (!model_Process_Base64PNG(gcodeFile, &pos, on_draw_png_pixel, NULL))
+    return false;  // nothing drawn: the caller shows the generic file icon
+
+  thumbBufferToLcd(pos);
+
+  return true;
 }
 
 static inline bool model_DecodeToFlash_Base64PNG(FIL * gcodeFile, uint32_t addr)
@@ -446,6 +528,195 @@ static inline bool model_DecodeToFlash_Base64PNG(FIL * gcodeFile, uint32_t addr)
   session.bnum += sizeof(uint16_t);
 
   return model_Process_Base64PNG(gcodeFile, &session, on_decode_png_pixel, on_decode_png_pixel_done);
+}
+
+/**
+ * QOI thumbnail ("Quite OK Image", https://qoiformat.org, specification 1.0).
+ * PrusaSlicer writes it with "thumbnails = 95x95/QOI":
+ *   ; thumbnail_QOI begin <WIDTH>x<HEIGHT> <BASE64_LEN>
+ *   ; <base64 encoded QOI>
+ *   ; thumbnail_QOI end
+ * Decoding is a single pass with a few operations per pixel (no inflate as in PNG): measured on the TFT,
+ * a 95x95 PNG takes ~108 ms to decode, most of the time spent to show a thumbnail.
+ */
+typedef struct
+{
+  b64_decoder_t * b64;
+  uint8_t buf[256];  // fewer b64_read calls
+  int16_t len;
+  int16_t pos;
+} QOI_READER;
+
+static inline THUMB_FAST int qoiReadByte(QOI_READER * r)
+{
+  if (r->pos >= r->len)
+  {
+    r->len = b64_read(r->b64, (char *) r->buf, sizeof(r->buf));
+    r->pos = 0;
+
+    if (r->len <= 0)
+      return -1;
+  }
+
+  return r->buf[r->pos++];
+}
+
+// decode the QOI thumbnail of the right size into thumbBuffer (RGB565, alpha blended over black)
+static THUMB_FAST bool model_Decode_Base64QOI(FIL * gcodeFile)
+{
+  THUMB_TIME_START(tSearch);
+  uint32_t base64_len = modelFileSeekToThumbnailBase64(gcodeFile, ICON_WIDTH, ICON_HEIGHT, true);
+  THUMB_TIME_ADD(search, tSearch);
+
+  if (base64_len == 0)
+    return false;
+
+  THUMB_TIME_START(tDecode);
+  b64_init(&gcode_thumb_b64, gcodeFile, base64_len);
+
+  QOI_READER r = {&gcode_thumb_b64, {0}, 0, 0};
+  uint8_t header[14];
+
+  for (uint8_t i = 0; i < sizeof(header); i++)
+  {
+    int c = qoiReadByte(&r);
+
+    if (c < 0)
+      return false;
+
+    header[i] = (uint8_t) c;
+  }
+
+  const uint32_t width = ((uint32_t) header[4] << 24) | ((uint32_t) header[5] << 16) | ((uint32_t) header[6] << 8) | header[7];
+  const uint32_t height = ((uint32_t) header[8] << 24) | ((uint32_t) header[9] << 16) | ((uint32_t) header[10] << 8) | header[11];
+
+  if (memcmp(header, "qoif", 4) != 0 || width != ICON_WIDTH || height != ICON_HEIGHT)
+    return false;
+
+  uint8_t index[64][4];
+  uint8_t px[4] = {0, 0, 0, 255};  // r, g, b, a
+  uint8_t run = 0;
+
+  memset(index, 0, sizeof(index));
+
+  for (uint32_t p = 0; p < ICON_WIDTH * ICON_HEIGHT; p++)
+  {
+    if (run > 0)
+    {
+      run--;
+    }
+    else
+    {
+      int b1 = qoiReadByte(&r);
+
+      if (b1 < 0)
+        return false;
+
+      if (b1 == 0xFE)  // QOI_OP_RGB
+      {
+        for (uint8_t c = 0; c < 3; c++)
+        {
+          int v = qoiReadByte(&r);
+
+          if (v < 0)
+            return false;
+
+          px[c] = (uint8_t) v;
+        }
+      }
+      else if (b1 == 0xFF)  // QOI_OP_RGBA
+      {
+        for (uint8_t c = 0; c < 4; c++)
+        {
+          int v = qoiReadByte(&r);
+
+          if (v < 0)
+            return false;
+
+          px[c] = (uint8_t) v;
+        }
+      }
+      else if ((b1 & 0xC0) == 0x00)  // QOI_OP_INDEX
+      {
+        memcpy(px, index[b1], 4);
+      }
+      else if ((b1 & 0xC0) == 0x40)  // QOI_OP_DIFF
+      {
+        px[0] += ((b1 >> 4) & 0x03) - 2;
+        px[1] += ((b1 >> 2) & 0x03) - 2;
+        px[2] += (b1 & 0x03) - 2;
+      }
+      else if ((b1 & 0xC0) == 0x80)  // QOI_OP_LUMA
+      {
+        int b2 = qoiReadByte(&r);
+
+        if (b2 < 0)
+          return false;
+
+        const int vg = (b1 & 0x3F) - 32;
+
+        px[0] += vg - 8 + ((b2 >> 4) & 0x0F);
+        px[1] += vg;
+        px[2] += vg - 8 + (b2 & 0x0F);
+      }
+      else  // QOI_OP_RUN
+      {
+        run = b1 & 0x3F;
+      }
+
+      memcpy(index[(px[0] * 3 + px[1] * 5 + px[2] * 7 + px[3] * 11) % 64], px, 4);
+    }
+
+    thumbBuffer[p] = color_alpha_565(0, 0, 0, px[0], px[1], px[2], px[3]);
+  }
+
+  THUMB_TIME_ADD(decode, tDecode);
+
+  return true;
+}
+
+static inline bool model_DirectDisplay_Base64QOI(GUI_POINT pos, FIL * gcodeFile)
+{
+  if (!model_Decode_Base64QOI(gcodeFile))
+    return false;
+
+  thumbBufferToLcd(pos);
+
+  return true;
+}
+
+// same flash layout as model_DecodeToFlash_Base64PNG(): width, height, then RGB565 pixels high byte first
+static inline bool model_DecodeToFlash_Base64QOI(FIL * gcodeFile, uint32_t addr)
+{
+  uint16_t w = ICON_WIDTH;
+  uint16_t h = ICON_HEIGHT;
+
+  if (!model_Decode_Base64QOI(gcodeFile))
+    return false;
+
+  W25Qxx_DECODE session = {0, addr, {}};
+
+  memcpy(session.buf, (uint8_t *) &w, sizeof(uint16_t));
+  session.bnum += sizeof(uint16_t);
+  memcpy(session.buf + session.bnum, (uint8_t *) &h, sizeof(uint16_t));
+  session.bnum += sizeof(uint16_t);
+
+  for (uint16_t i = 0; i < ICON_WIDTH * ICON_HEIGHT; i++)
+  {
+    session.buf[session.bnum++] = (uint8_t) (thumbBuffer[i] >> 8);
+    session.buf[session.bnum++] = (uint8_t) (thumbBuffer[i] & 0xFF);
+
+    if (session.bnum == 256)
+    {
+      W25Qxx_WritePage(session.buf, session.addr, 256);
+      session.addr += 256;
+      session.bnum = 0;
+    }
+  }
+
+  W25Qxx_WritePage(session.buf, session.addr, session.bnum);
+
+  return true;
 }
 
 #endif
@@ -519,22 +790,39 @@ static inline bool model_DirectDisplay_Classic(GUI_POINT pos, FIL * gcodeFile)
 bool model_DirectDisplay(GUI_POINT pos, char * gcode)
 {
   FIL gcodeFile;
+  bool drawn = false;
 
+  THUMB_TIME_START(tTotal);
   dbg_printf("Opening file: %s\n", gcode);
 
   if (f_open(&gcodeFile, gcode, FA_OPEN_EXISTING | FA_READ) != FR_OK)
     return false;
 
-  // try all available options from fastest to slowest
-  if (model_DirectDisplay_Classic(pos, &gcodeFile))
-    return true;
+  THUMB_TIME_ADD(open, tTotal);
 
+  // with the PNG parser, try QOI first (fastest to decode), then PNG (PrusaSlicer/Orca/Cura
+  // write them in the first lines), then the BTT formats (RGB565 signature, then fixed offset)
   #if (THUMBNAIL_PARSER == PARSER_BASE64PNG)
-    if (model_DirectDisplay_Base64PNG(pos, &gcodeFile))
-      return true;
+    drawn = model_DirectDisplay_Base64QOI(pos, &gcodeFile);
+
+    if (!drawn)
+      drawn = model_DirectDisplay_Base64PNG(pos, &gcodeFile);  // both seek to the start of the file
+
+    if (!drawn)
+      f_lseek(&gcodeFile, 0);  // the PNG search moved the file pointer
   #endif
 
-  return false;
+  if (!drawn)
+    drawn = model_DirectDisplay_Classic(pos, &gcodeFile);
+
+  f_close(&gcodeFile);  // the original never closed the file
+
+  THUMB_TIME_ADD(total, tTotal);
+  #ifdef DEBUG_THUMB_TIMING
+    thumbTiming.count++;
+  #endif
+
+  return drawn;
 }
 
 static inline bool model_DecodeToFlash_Classic(FIL * gcodeFile, uint32_t addr)
@@ -604,6 +892,9 @@ bool model_DecodeToFlash(char * gcode)
     return true;
 
   #if (THUMBNAIL_PARSER == PARSER_BASE64PNG)
+    if (model_DecodeToFlash_Base64QOI(&gcodeFile, addr))
+      return true;
+
     if (model_DecodeToFlash_Base64PNG(&gcodeFile, addr))
       return true;
   #endif

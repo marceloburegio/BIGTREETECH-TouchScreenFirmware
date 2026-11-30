@@ -315,6 +315,14 @@
 #define FILES_LIST_MODE 1  // Default: 1
 
 /**
+ * Files Thumbnail
+ * Show the G-code thumbnail (model preview) instead of the generic file icon in Icon Mode.
+ * When disabled, the file list is faster (no PNG decoding). The Printing menu preview is not affected.
+ *   Options: [disable: 0, enable: 1]
+ */
+#define FILES_THUMBNAIL 1  // Default: 1
+
+/**
  * Filename Extension
  * Display fullname for files listed in List Mode / Icon Mode menu.
  * If disabled, any filename extension starting with ".g" or ".G" (e.g. ".g", ".gco", ".gcode" etc.) will be hidden.
@@ -1554,6 +1562,6 @@
  *                    require dedicated post-processing of gcode files for most slicers.
  *                    "RGB565 bitmap" and "Classic" are used as fallback.
  */
-#define THUMBNAIL_PARSER 0  // Default: 0
+#define THUMBNAIL_PARSER 2  // Default: 0  // reads the PNG/QOI thumbnails of PrusaSlicer, OrcaSlicer, Cura
 
 #endif

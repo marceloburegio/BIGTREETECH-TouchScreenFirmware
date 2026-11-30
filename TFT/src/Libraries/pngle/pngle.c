@@ -22,6 +22,14 @@
  * SOFTWARE.
  */
 
+// the thumbnail decoder (PNG unfilter) is compiled for speed; the rest of the firmware stays -Os
+#pragma GCC optimize ("O2")
+
+// No gamma correction. The firmware never calls pngle_set_display_gamma(), so display_gamma stays 0 and the
+// correction never runs (setup_gamma_table() returns at once), but its code pulled pow()/floor() in double
+// precision into the build (~5 KB of flash). Same image, pixel by pixel.
+#define PNGLE_NO_GAMMA_CORRECTION
+
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>

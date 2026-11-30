@@ -34,6 +34,7 @@
 #define CONFIG_ACK_NOTIFICATION      "ack_notification:"
 #define CONFIG_FILES_SORT_BY         "files_sort_by:"
 #define CONFIG_FILES_LIST_MODE       "files_list_mode:"
+#define CONFIG_FILES_THUMBNAIL       "files_thumbnail:"
 #define CONFIG_FILENAME_EXTENSION    "filename_extension:"
 #define CONFIG_FAN_SPEED_PERCENTAGE  "fan_speed_percentage:"
 #define CONFIG_PERSISTENT_INFO       "persistent_info:"
@@ -537,6 +538,10 @@ static void parseConfigKey(uint16_t index)
 
     case C_INDEX_FILES_LIST_MODE:
       infoSettings.files_list_mode = getOnOff();
+      break;
+
+    case C_INDEX_FILES_THUMBNAIL:
+      infoSettings.files_thumbnail = getOnOff();
       break;
 
     case C_INDEX_FILENAME_EXTENSION:

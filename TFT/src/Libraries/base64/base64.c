@@ -30,7 +30,15 @@
  * Copyright (c) 2016-2018 Rafa Garcia <rafagarcia77@gmail.com>.
  */
 
+// the thumbnail decoder (base64) is compiled for speed; the rest of the firmware stays -Os
+#pragma GCC optimize ("O2")
+
 #include "base64.h"
+
+#ifdef DEBUG_THUMB_TIMING  // diagnostic build only
+  #include "os_timer.h"
+  uint32_t b64_sd_time_ms = 0;
+#endif
 
 #ifndef MIN
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -87,6 +95,9 @@ void b64_init(b64_decoder_t * bd, FIL * fp, uint32_t base64_length) {
   bd->remaining_base64 = base64_length;
   bd->fp = fp;
   bd->finished = false;
+  bd->rpos = bd->rlen = 0;
+  bd->acc = 0;
+  bd->nbits = 0;
 }
 
 /* Reads the next Base64 digit from the gcode file. 
@@ -100,7 +111,13 @@ char const b64_read_next_digit(b64_decoder_t * bd) {
     return terminator;
   }
   do {
-    if (f_read(bd->fp, &current, 1, &br) != FR_OK) return 0;
+    if (bd->rpos >= bd->rlen) {  // refill the read buffer (was 1 byte per f_read)
+      if (f_read(bd->fp, bd->rbuf, sizeof(bd->rbuf), &br) != FR_OK) return 0;
+      if (br == 0) return terminator;  // end of file
+      bd->rpos = 0;
+      bd->rlen = br;
+    }
+    current = bd->rbuf[bd->rpos++];
     digit = base64_digittobin[current];
   } while (digit == gcodecomment);
   bd->remaining_base64--;
@@ -159,8 +176,68 @@ finished:
   return;
 }
 
-/* Decodes 'n' bytes of base64 encoded data to the buffer 'pc'. */
+/* Decodes 'n' bytes of base64 encoded data to the buffer 'pc'.
+ *
+ * bulk decoder. Reads the digits straight from the file buffer (no function call per
+ * digit), accumulates 6 bits per digit and outputs a byte every 8 bits. Same result as the original
+ * block decoder (kept below as b64_read_blockwise) for valid data: ';', ' ', '\r' and '\n' are skipped,
+ * '=' or a non base64 character ends the data, and at most 'base64_length' digits are read.
+ * Measured on the TFT: decoding a QOI thumbnail took ~30 ms, mostly in the per digit calls.
+ */
 ssize_t b64_read(b64_decoder_t * bd, char * pc, ssize_t n) {
+  ssize_t out = 0;
+
+  while (out < n && !bd->finished) {
+    if (bd->remaining_base64 == 0) {
+      bd->finished = true;
+      break;
+    }
+
+    if (bd->rpos >= bd->rlen) {
+      UINT br = 0;
+      #ifdef DEBUG_THUMB_TIMING
+        uint32_t t0 = OS_GetTimeMs();
+        FRESULT res = f_read(bd->fp, bd->rbuf, sizeof(bd->rbuf), &br);
+        b64_sd_time_ms += OS_GetTimeMs() - t0;
+      #else
+        FRESULT res = f_read(bd->fp, bd->rbuf, sizeof(bd->rbuf), &br);
+      #endif
+
+      if (res != FR_OK || br == 0) {
+        bd->finished = true;
+        break;
+      }
+
+      bd->rpos = 0;
+      bd->rlen = br;
+    }
+
+    const uint8_t digit = base64_digittobin[bd->rbuf[bd->rpos++]];
+
+    if (digit == gcodecomment)
+      continue;
+
+    bd->remaining_base64--;
+
+    if (digit >= 64) {  // terminator ('=') or notabase64
+      bd->finished = true;
+      break;
+    }
+
+    bd->acc = (bd->acc << 6) | digit;
+    bd->nbits += 6;
+
+    if (bd->nbits >= 8) {
+      bd->nbits -= 8;
+      pc[out++] = (char) (bd->acc >> bd->nbits);
+    }
+  }
+
+  return out;
+}
+
+/* Original block decoder. */
+ssize_t b64_read_blockwise(b64_decoder_t * bd, char * pc, ssize_t n) {
   ssize_t rest = n;
   while (rest > 0) {
     if (bd->rest_in_block>0) {

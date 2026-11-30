@@ -88,28 +88,23 @@ static inline void gcodeIconDraw(void)
     normalNameDisp(&gcodeRect[i], getFoldername(baseIndex + i));  // display folder name
   }
 
-  // draw gcode files
+  // draw the whole page first (generic file icon + name), then replace the icons with the
+  // thumbnails. Decoding a PNG takes a while per file, so the page appears at once and the thumbnails
+  // fill in after, instead of the page being built one file at a time.
+  uint8_t firstFile = i;
+
+  // draw gcode files (generic icon and name)
   for (; (baseIndex + i < infoFile.folderCount + infoFile.fileCount) && (i < NUM_PER_PAGE); i++)
   {
-    // in order to properly access the file (e.g. for print thumbnail preview, printing etc.), FQDN short (not long)
-    // filename (filename extension must be restored, if previously hidden) must be used for the file path
-    //
-    if (enterFolder(restoreFilenameExtension(baseIndex + i - infoFile.folderCount)) == false)
-      break;
+    curItem.icon = ICON_FILE;
 
-    // if model preview bmp exists, display bmp directly without writing to flash
-    if (infoMachineSettings.firmwareType == FW_REPRAPFW || !model_DirectDisplay(getIconStartPoint(i), infoFile.path))
-    {
-      curItem.icon = ICON_FILE;
-
-      menuDrawItem(&curItem, i);
-    }
-
-    exitFolder();
+    menuDrawItem(&curItem, i);
 
     // display filename hiding filename extension if filename extension feature is disabled
     normalNameDisp(&gcodeRect[i], hideFilenameExtension(baseIndex + i - infoFile.folderCount));
   }
+
+  uint8_t lastFile = i;
 
   // clear blank icons
   for (; i < NUM_PER_PAGE; i++)
@@ -118,6 +113,51 @@ static inline void gcodeIconDraw(void)
 
     menuDrawItem(&curItem, i);
   }
+
+  if (infoMachineSettings.firmwareType == FW_REPRAPFW || !infoSettings.files_thumbnail)
+    return;
+
+  #ifdef DEBUG_THUMB_TIMING  // diagnostic build only
+    extern uint32_t b64_sd_time_ms;  // base64.c
+    memset(&thumbTiming, 0, sizeof(thumbTiming));
+    b64_sd_time_ms = 0;  // part of "dec" spent reading the SD card (base64.c)
+    uint32_t tPass = OS_GetTimeMs();
+  #endif
+
+  // draw the thumbnails over the generic icons (a file without thumbnail keeps the generic icon)
+  for (i = firstFile; i < lastFile; i++)
+  {
+    // in order to properly access the file (e.g. for print thumbnail preview, printing etc.), FQDN short (not long)
+    // filename (filename extension must be restored, if previously hidden) must be used for the file path
+    //
+    if (enterFolder(restoreFilenameExtension(baseIndex + i - infoFile.folderCount)) == false)
+      break;
+
+    // if model preview exists, display it directly without writing to flash
+    model_DirectDisplay(getIconStartPoint(i), infoFile.path);
+
+    exitFolder();
+
+    hideFilenameExtension(baseIndex + i - infoFile.folderCount);  // back to the state used for display
+  }
+
+  #ifdef DEBUG_THUMB_TIMING  // per-thumbnail averages (ms) in two toasts (max 35 chars each)
+    if (thumbTiming.count > 0)
+    {
+      char msg[40];
+      uint16_t n = thumbTiming.count;
+      uint16_t f = thumbTiming.found > 0 ? thumbTiming.found : 1;
+
+      snprintf(msg, sizeof(msg), "%u/%u ic %lums: ab%lu bu%lu", thumbTiming.found, n,
+               (unsigned long) (OS_GetTimeMs() - tPass), (unsigned long) (thumbTiming.open / n),
+               (unsigned long) (thumbTiming.search / n));
+      addToast(DIALOG_TYPE_INFO, msg);
+      snprintf(msg, sizeof(msg), "dec%lu(sd%lu) lcd%lu tot%lu ms/ic", (unsigned long) (thumbTiming.decode / f),
+               (unsigned long) (b64_sd_time_ms / f), (unsigned long) (thumbTiming.lcd / f),
+               (unsigned long) (thumbTiming.total / n));
+      addToast(DIALOG_TYPE_INFO, msg);
+    }
+  #endif
 }
 
 // update items in list mode

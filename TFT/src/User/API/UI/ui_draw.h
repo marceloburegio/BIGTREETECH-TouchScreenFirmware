@@ -44,6 +44,21 @@ typedef struct
   uint16_t height;
 } BMP_INFO;
 
+#ifdef DEBUG_THUMB_TIMING  // diagnostic build only (tools/build.py --diag): thumbnail timings
+  typedef struct
+  {
+    uint16_t count;   // thumbnails tried
+    uint16_t found;   // thumbnails drawn from PNG
+    uint32_t open;    // ms in f_open
+    uint32_t search;  // ms finding "; thumbnail begin"
+    uint32_t decode;  // ms in base64 + PNG decode
+    uint32_t lcd;     // ms sending the buffer to the LCD
+    uint32_t total;   // ms in model_DirectDisplay
+  } THUMB_TIMING;
+
+  extern THUMB_TIMING thumbTiming;
+#endif
+
 void lcd_buffer_display(uint16_t sx, uint16_t sy, uint16_t w, uint16_t h, uint16_t * buf, GUI_RECT * limit);
 
 void getBMPsize(BMP_INFO * bmp);

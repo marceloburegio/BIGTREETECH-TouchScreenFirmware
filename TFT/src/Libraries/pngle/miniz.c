@@ -156,6 +156,13 @@
      (i.e. 32-bit stat() fails for me on files > 0x7FFFFFFF bytes).
 */
 
+// the thumbnail decoder (inflate) is compiled for speed; the rest of the firmware stays -Os.
+// Only when compiled as the implementation (miniz.h includes this file with MINIZ_HEADER_FILE_ONLY,
+// and the pragma would otherwise apply to the rest of the file that includes it).
+#ifndef MINIZ_HEADER_FILE_ONLY
+  #pragma GCC optimize ("O2")
+#endif
+
 #ifndef MINIZ_HEADER_INCLUDED
 #define MINIZ_HEADER_INCLUDED
 
