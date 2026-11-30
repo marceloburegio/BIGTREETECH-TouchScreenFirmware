@@ -1458,3 +1458,336 @@ bool getLangFromFile(char * rootDir)
 
   return success;
 }
+
+//----------------------------Export current settings to a config file
+//
+// Writes the settings in use (internal flash + strings stored in SPI flash) as a "config.ini"
+// compatible file, so it can be kept as a backup and re-imported (rename it to "config.ini").
+// It is the inverse of parseConfigKey(): every key the TFT stores is written with the same syntax.
+
+static FIL * exportFile;
+static bool exportOk;
+
+static void exportLine(const char * fmt, ...)
+{
+  char line[256];
+  UINT bw;
+  va_list ap;
+
+  va_start(ap, fmt);
+  int len = vsnprintf(line, sizeof(line), fmt, ap);
+  va_end(ap);
+
+  if (len < 0)
+    return;
+
+  if (len >= (int) sizeof(line))
+    len = sizeof(line) - 1;
+
+  if (f_write(exportFile, line, len, &bw) != FR_OK || bw != (UINT) len)
+    exportOk = false;
+}
+
+static void exportColor(const char * key, uint16_t c)
+{
+  unsigned int r = (c >> 11) & 0x1F, g = (c >> 5) & 0x3F, b = c & 0x1F;
+
+  r = (r << 3) | (r >> 2);
+  g = (g << 2) | (g >> 4);
+  b = (b << 3) | (b >> 2);
+
+  exportLine("%s0x%02X%02X%02X\n", key, r, g, b);
+}
+
+// write a string value, turning new line chars back into "\n" (as read by readConfigFile)
+static void exportString(const char * key, const char * str)
+{
+  char buf[MAX_GCODE_LENGTH * 2 + 1];
+  uint16_t j = 0;
+
+  for (uint16_t i = 0; str[i] != '\0' && i < MAX_GCODE_LENGTH && j < sizeof(buf) - 2; i++)
+  {
+    if (str[i] == '\n')
+    {
+      buf[j++] = '\\';
+      buf[j++] = 'n';
+    }
+    else
+    {
+      buf[j++] = str[i];
+    }
+  }
+
+  buf[j] = '\0';
+  exportLine("%s%s\n", key, buf);
+}
+
+#define EXPORT_BIT(key, var, bit) exportLine("%s%d\n", key, (int) GET_BIT(var, bit))
+#define EXPORT_INT(key, val)      exportLine("%s%d\n", key, (int) (val))
+#define EXPORT_FLOAT(key, val)    exportLine("%s%.2f\n", key, (double) (val))
+
+static void exportSettings(void)
+{
+  SETTINGS * s = &infoSettings;
+
+  exportLine("# TFT settings exported by the TFT itself\n");
+  exportLine("# Firmware: %s V%s (built %s)\n", HARDWARE_MANUFACTURER HARDWARE_VERSION, STRINGIFY(SOFTWARE_VERSION), __DATE__);
+  exportLine("# To import: rename to config.ini, copy to the SD card root and restart the TFT\n\n");
+
+  //----------------------------General Settings
+  exportLine("%sP1:%d P2:%d P3:%d P4:%d\n", CONFIG_SERIAL_PORT,
+             s->serial_port[0], s->serial_port[1], s->serial_port[2], s->serial_port[3]);
+  EXPORT_BIT(CONFIG_COMMAND_CHECKSUM, s->general_settings, INDEX_COMMAND_CHECKSUM);
+  EXPORT_BIT(CONFIG_ADVANCED_OK, s->general_settings, INDEX_COMMAND_CHECKSUM + 1);
+  EXPORT_INT(CONFIG_TX_SLOTS, s->tx_slots);
+  EXPORT_INT(CONFIG_TX_DELAY, s->tx_delay);
+  EXPORT_BIT(CONFIG_TX_PREFETCH, s->general_settings, INDEX_TX_PREFETCH);
+  EXPORT_BIT(CONFIG_EMULATED_M600, s->general_settings, INDEX_TX_PREFETCH + 1);
+  EXPORT_BIT(CONFIG_EMULATED_M109_M190, s->general_settings, INDEX_TX_PREFETCH + 2);
+  EXPORT_BIT(CONFIG_EVENT_LED, s->general_settings, INDEX_TX_PREFETCH + 3);
+  EXPORT_BIT(CONFIG_FILE_COMMENT_PARSING, s->general_settings, INDEX_TX_PREFETCH + 4);
+
+  //----------------------------UI Settings
+  EXPORT_INT(CONFIG_ROTATED_UI, s->rotated_ui);
+  EXPORT_INT(CONFIG_LANGUAGE, s->language);
+  EXPORT_INT(CONFIG_STATUS_SCREEN, s->status_screen);
+  exportColor(CONFIG_TITLE_BG_COLOR, s->title_bg_color);
+  exportColor(CONFIG_MENU_BG_COLOR, s->bg_color);
+  exportColor(CONFIG_MENU_FONT_COLOR, s->font_color);
+  exportColor(CONFIG_REMINDER_FONT_COLOR, s->reminder_color);
+  exportColor(CONFIG_STATUS_FONT_COLOR, s->status_color);
+  exportColor(CONFIG_STATUS_XYZ_BG_COLOR, s->status_xyz_bg_color);
+  exportColor(CONFIG_LIST_BORDER_COLOR, s->list_border_color);
+  exportColor(CONFIG_LIST_BUTTON_BG_COLOR, s->list_button_bg_color);
+  exportColor(CONFIG_MESH_MIN_COLOR, s->mesh_min_color);
+  exportColor(CONFIG_MESH_MAX_COLOR, s->mesh_max_color);
+  EXPORT_INT(CONFIG_TERMINAL_COLOR_SCHEME, s->terminal_color_scheme);
+  EXPORT_INT(CONFIG_ACK_NOTIFICATION, s->ack_notification);
+  EXPORT_INT(CONFIG_FILES_SORT_BY, s->files_sort_by);
+  EXPORT_INT(CONFIG_FILES_LIST_MODE, s->files_list_mode);
+  EXPORT_INT(CONFIG_FILES_THUMBNAIL, s->files_thumbnail);
+  EXPORT_INT(CONFIG_FILENAME_EXTENSION, s->filename_extension);
+  EXPORT_INT(CONFIG_FAN_SPEED_PERCENTAGE, s->fan_percentage);
+  EXPORT_INT(CONFIG_PERSISTENT_INFO, s->persistent_info);
+  EXPORT_INT(CONFIG_TERMINAL_ACK, s->terminal_ack);
+  EXPORT_INT(CONFIG_NOTIFICATION_M117, s->notification_m117);
+  EXPORT_INT(CONFIG_PROG_SOURCE, s->prog_source);
+  EXPORT_INT(CONFIG_PROG_DISP_TYPE, s->prog_disp_type);
+  EXPORT_INT(CONFIG_LAYER_DISP_TYPE, s->layer_disp_type);
+
+  //----------------------------Marlin Mode Settings
+  #ifdef HAS_EMULATOR
+  {
+    STRINGS_STORE st;
+
+    W25Qxx_ReadBuffer((uint8_t *) &st, STRINGS_STORE_ADDR, sizeof(STRINGS_STORE));
+    st.marlin_title[MAX_STRING_LENGTH] = '\0';
+
+    EXPORT_INT(CONFIG_MODE, s->mode);
+    EXPORT_INT(CONFIG_SERIAL_ALWAYS_ON, s->serial_always_on);
+    exportColor(CONFIG_MARLIN_BG_COLOR, s->marlin_bg_color);
+    exportColor(CONFIG_MARLIN_FONT_COLOR, s->marlin_font_color);
+    EXPORT_INT(CONFIG_MARLIN_FULLSCREEN, s->marlin_fullscreen);
+    EXPORT_INT(CONFIG_MARLIN_SHOW_TITLE, s->marlin_show_title);
+    exportString(CONFIG_MARLIN_TITLE, st.marlin_title);
+    EXPORT_INT(CONFIG_MARLIN_TYPE, s->marlin_type);
+  }
+  #endif
+
+  //----------------------------Printer / Machine Settings
+  EXPORT_INT(CONFIG_HOTEND_COUNT, s->hotend_count);
+  EXPORT_INT(CONFIG_HEATED_BED, s->bed_en);
+  EXPORT_INT(CONFIG_HEATED_CHAMBER, s->chamber_en);
+  EXPORT_INT(CONFIG_EXT_COUNT, s->ext_count);
+  EXPORT_INT(CONFIG_FAN_COUNT, s->fan_count);
+  EXPORT_INT(CONFIG_CONTROLLER_FAN, s->ctrl_fan_en);
+  exportLine("%sT0:%d T1:%d T2:%d T3:%d T4:%d T5:%d BED:%d CHAMBER:%d\n", CONFIG_MAX_TEMP,
+             s->max_temp[NOZZLE0], s->max_temp[NOZZLE1], s->max_temp[NOZZLE2], s->max_temp[NOZZLE3],
+             s->max_temp[NOZZLE4], s->max_temp[NOZZLE5], s->max_temp[BED], s->max_temp[CHAMBER]);
+  EXPORT_INT(CONFIG_MIN_TEMP, s->min_ext_temp);
+  exportLine("%sF0:%d F1:%d F2:%d F3:%d F4:%d F5:%d CtA:%d CtI:%d\n", CONFIG_FAN_MAX,
+             s->fan_max[0], s->fan_max[1], s->fan_max[2], s->fan_max[3],
+             s->fan_max[4], s->fan_max[5], s->fan_max[6], s->fan_max[7]);
+  exportLine("%sX%d Y%d Z%d\n", CONFIG_SIZE_MIN,
+             s->machine_size_min[X_AXIS], s->machine_size_min[Y_AXIS], s->machine_size_min[Z_AXIS]);
+  exportLine("%sX%d Y%d Z%d\n", CONFIG_SIZE_MAX,
+             s->machine_size_max[X_AXIS], s->machine_size_max[Y_AXIS], s->machine_size_max[Z_AXIS]);
+  exportLine("%sS%d N%d F%d\n", CONFIG_XY_SPEED, s->xy_speed[0], s->xy_speed[1], s->xy_speed[2]);
+  exportLine("%sS%d N%d F%d\n", CONFIG_Z_SPEED, s->z_speed[0], s->z_speed[1], s->z_speed[2]);
+  exportLine("%sS%d N%d F%d\n", CONFIG_EXT_SPEED, s->ext_speed[0], s->ext_speed[1], s->ext_speed[2]);
+  EXPORT_INT(CONFIG_AUTO_LOAD_LEVELING, s->auto_load_leveling);
+  EXPORT_INT(CONFIG_ONBOARD_SD, s->onboard_sd);
+  EXPORT_INT(CONFIG_M27_REFRESH_TIME, s->m27_refresh_time);
+  EXPORT_INT(CONFIG_M27_ALWAYS_ACTIVE, s->m27_active);
+  EXPORT_INT(CONFIG_LONG_FILENAME, s->long_filename);
+  exportLine("%sR%.2f P%.2f\n", CONFIG_PAUSE_RETRACT, (double) s->pause_retract_len, (double) s->resume_purge_len);
+  exportLine("%sX%.2f Y%.2f\n", CONFIG_PAUSE_POS, (double) s->pause_pos[X_AXIS], (double) s->pause_pos[Y_AXIS]);
+  EXPORT_FLOAT(CONFIG_PAUSE_Z_RAISE, s->pause_z_raise);
+  exportLine("%sXY%d Z%d E%d\n", CONFIG_PAUSE_FEEDRATE,
+             s->pause_feedrate[FEEDRATE_XY], s->pause_feedrate[FEEDRATE_Z], s->pause_feedrate[FEEDRATE_E]);
+  EXPORT_INT(CONFIG_LEVEL_EDGE_DISTANCE, s->level_edge);
+  EXPORT_FLOAT(CONFIG_LEVEL_Z_POS, s->level_z_pos);
+  EXPORT_FLOAT(CONFIG_LEVEL_Z_RAISE, s->level_z_raise);
+  exportLine("%sXY%d Z%d\n", CONFIG_LEVEL_FEEDRATE, s->level_feedrate[FEEDRATE_XY], s->level_feedrate[FEEDRATE_Z]);
+  exportLine("%sX%d Y%d Z%d LY%d\n", CONFIG_INVERTED_AXIS,
+             (int) GET_BIT(s->inverted_axis, X_AXIS), (int) GET_BIT(s->inverted_axis, Y_AXIS),
+             (int) GET_BIT(s->inverted_axis, Z_AXIS), (int) GET_BIT(s->inverted_axis, E_AXIS));
+  EXPORT_INT(CONFIG_PROBING_Z_OFFSET, s->probing_z_offset);
+  EXPORT_FLOAT(CONFIG_PROBING_Z_RAISE, s->probing_z_raise);
+  EXPORT_INT(CONFIG_Z_STEPPERS_ALIGNMENT, s->z_steppers_alignment);
+  EXPORT_INT(CONFIG_TOUCHMI_SENSOR, s->touchmi_sensor);
+
+  {
+    static const char * const phName[PREHEAT_COUNT] = {
+      CONFIG_PREHEAT_NAME_1, CONFIG_PREHEAT_NAME_2, CONFIG_PREHEAT_NAME_3,
+      CONFIG_PREHEAT_NAME_4, CONFIG_PREHEAT_NAME_5, CONFIG_PREHEAT_NAME_6};
+    static const char * const phTemp[PREHEAT_COUNT] = {
+      CONFIG_PREHEAT_TEMP_1, CONFIG_PREHEAT_TEMP_2, CONFIG_PREHEAT_TEMP_3,
+      CONFIG_PREHEAT_TEMP_4, CONFIG_PREHEAT_TEMP_5, CONFIG_PREHEAT_TEMP_6};
+    PREHEAT_STORE ph;
+
+    W25Qxx_ReadBuffer((uint8_t *) &ph, PREHEAT_STORE_ADDR, sizeof(PREHEAT_STORE));
+
+    for (uint8_t i = 0; i < PREHEAT_COUNT; i++)
+    {
+      ph.preheat_name[i][MAX_STRING_LENGTH] = '\0';
+      exportString(phName[i], ph.preheat_name[i]);
+      exportLine("%sT%d B%d\n", phTemp[i], ph.preheat_hotend[i], ph.preheat_bed[i]);
+    }
+  }
+
+  //----------------------------Power Supply Settings
+  #ifdef PS_ON_PIN
+    EXPORT_INT(CONFIG_PS_ACTIVE_HIGH, s->ps_active_high);
+    EXPORT_INT(CONFIG_PS_AUTO_SHUTDOWN, s->auto_shutdown);
+    EXPORT_INT(CONFIG_PS_AUTO_SHUTDOWN_TEMP, s->auto_shutdown_temp);
+  #endif
+
+  //----------------------------Filament Runout Settings
+  #ifdef FIL_RUNOUT_PIN
+    EXPORT_INT(CONFIG_FIL_RUNOUT, (GET_BIT(s->runout, RUNOUT_ENABLED) << RUNOUT_ENABLED) |
+                                  (GET_BIT(s->runout, RUNOUT_SENSOR_TYPE) << RUNOUT_SENSOR_TYPE));
+    EXPORT_BIT(CONFIG_FIL_RUNOUT_INVERTED, s->runout, RUNOUT_INVERTED);
+    EXPORT_BIT(CONFIG_FIL_RUNOUT_NC, s->runout, RUNOUT_INVERTED + 1);
+    EXPORT_INT(CONFIG_FIL_RUNOUT_NOISE, s->runout_noise);
+    EXPORT_INT(CONFIG_FIL_RUNOUT_DISTANCE, s->runout_distance);
+  #endif
+
+  //----------------------------Power Loss Recovery & BTT UPS Settings
+  #ifdef BTT_MINI_UPS
+    EXPORT_INT(CONFIG_PL_RECOVERY, s->plr);
+    EXPORT_INT(CONFIG_PL_RECOVERY_HOME, s->plr_home);
+    EXPORT_FLOAT(CONFIG_PL_RECOVERY_Z_RAISE, s->plr_z_raise);
+    EXPORT_INT(CONFIG_BTT_MINI_UPS, s->btt_ups);
+  #endif
+
+  //----------------------------Other Device-Specific Settings
+  #ifdef BUZZER_PIN
+    EXPORT_BIT(CONFIG_TOUCH_SOUND, s->sounds, 0);
+    EXPORT_BIT(CONFIG_TOAST_SOUND, s->sounds, 1);
+    EXPORT_BIT(CONFIG_ALERT_SOUND, s->sounds, 2);
+    EXPORT_BIT(CONFIG_HEATER_SOUND, s->sounds, 3);
+  #endif
+
+  #ifdef LCD_LED_PWM_CHANNEL
+    EXPORT_INT(CONFIG_LCD_BRIGHTNESS, s->lcd_brightness);
+    EXPORT_INT(CONFIG_LCD_IDLE_BRIGHTNESS, s->lcd_idle_brightness);
+    EXPORT_INT(CONFIG_LCD_IDLE_TIME, s->lcd_idle_time);
+    EXPORT_INT(CONFIG_LCD_LOCK_ON_IDLE, s->lcd_lock_on_idle);
+  #endif
+
+  exportLine("%sR:%d G:%d B:%d W:%d P:%d I:%d\n", CONFIG_LED_COLOR,
+             s->led_color[0], s->led_color[1], s->led_color[2], s->led_color[3], s->led_color[4], s->led_color[5]);
+  EXPORT_INT(CONFIG_LED_ALWAYS_ON, s->led_always_on);
+
+  #ifdef KNOB_LED_COLOR_PIN
+    EXPORT_INT(CONFIG_KNOB_LED_COLOR, s->knob_led_color);
+    #ifdef LCD_LED_PWM_CHANNEL
+      EXPORT_INT(CONFIG_KNOB_LED_IDLE, s->knob_led_idle);
+    #endif
+    EXPORT_INT(CONFIG_NEOPIXEL_PIXELS, s->neopixel_pixels);
+  #endif
+
+  //----------------------------Custom G-code Commands
+  {
+    static const char * const cgLabel[CUSTOM_GCODES_COUNT] = {
+      CONFIG_CUSTOM_LABEL_1, CONFIG_CUSTOM_LABEL_2, CONFIG_CUSTOM_LABEL_3, CONFIG_CUSTOM_LABEL_4, CONFIG_CUSTOM_LABEL_5,
+      CONFIG_CUSTOM_LABEL_6, CONFIG_CUSTOM_LABEL_7, CONFIG_CUSTOM_LABEL_8, CONFIG_CUSTOM_LABEL_9, CONFIG_CUSTOM_LABEL_10,
+      CONFIG_CUSTOM_LABEL_11, CONFIG_CUSTOM_LABEL_12, CONFIG_CUSTOM_LABEL_13, CONFIG_CUSTOM_LABEL_14, CONFIG_CUSTOM_LABEL_15};
+    static const char * const cgGcode[CUSTOM_GCODES_COUNT] = {
+      CONFIG_CUSTOM_GCODE_1, CONFIG_CUSTOM_GCODE_2, CONFIG_CUSTOM_GCODE_3, CONFIG_CUSTOM_GCODE_4, CONFIG_CUSTOM_GCODE_5,
+      CONFIG_CUSTOM_GCODE_6, CONFIG_CUSTOM_GCODE_7, CONFIG_CUSTOM_GCODE_8, CONFIG_CUSTOM_GCODE_9, CONFIG_CUSTOM_GCODE_10,
+      CONFIG_CUSTOM_GCODE_11, CONFIG_CUSTOM_GCODE_12, CONFIG_CUSTOM_GCODE_13, CONFIG_CUSTOM_GCODE_14, CONFIG_CUSTOM_GCODE_15};
+    CUSTOM_GCODES * cg = malloc(sizeof(CUSTOM_GCODES));  // ~2.3 KB: too big for the stack
+
+    if (cg != NULL)
+    {
+      W25Qxx_ReadBuffer((uint8_t *) cg, CUSTOM_GCODE_ADDR, sizeof(CUSTOM_GCODES));
+
+      if (cg->count > CUSTOM_GCODES_COUNT)
+        cg->count = 0;
+
+      for (uint8_t i = 0; i < cg->count; i++)
+      {
+        cg->name[i][MAX_GCODE_NAME_LENGTH] = '\0';
+        cg->gcode[i][MAX_GCODE_LENGTH] = '\0';
+        exportString(cgLabel[i], cg->name[i]);
+        exportString(cgGcode[i], cg->gcode[i]);
+      }
+
+      free(cg);
+    }
+    else
+    {
+      exportLine("# custom gcodes not exported (out of memory)\n");
+    }
+  }
+
+  //----------------------------Start, End & Cancel G-code Commands
+  {
+    PRINT_GCODES pg;
+
+    W25Qxx_ReadBuffer((uint8_t *) &pg, PRINT_GCODES_ADDR, sizeof(PRINT_GCODES));
+    pg.start_gcode[MAX_GCODE_LENGTH] = pg.end_gcode[MAX_GCODE_LENGTH] = pg.cancel_gcode[MAX_GCODE_LENGTH] = '\0';
+
+    EXPORT_BIT(CONFIG_START_GCODE_ENABLED, s->send_gcodes, 0);
+    EXPORT_BIT(CONFIG_END_GCODE_ENABLED, s->send_gcodes, 1);
+    EXPORT_BIT(CONFIG_CANCEL_GCODE_ENABLED, s->send_gcodes, 2);
+    exportString(CONFIG_START_GCODE, pg.start_gcode);
+    exportString(CONFIG_END_GCODE, pg.end_gcode);
+    exportString(CONFIG_CANCEL_GCODE, pg.cancel_gcode);
+  }
+}
+
+// returns the path written ("SD:config_backup.ini" or "U:config_backup.ini") or NULL on failure
+const char * exportConfigFile(void)
+{
+  static const char * const paths[] = {SD_ROOT_DIR CONFIG_EXPORT_FILE, USB_ROOT_DIR CONFIG_EXPORT_FILE};
+  FIL file;
+
+  for (uint8_t i = 0; i < COUNT(paths); i++)
+  {
+    #ifdef USB_FLASH_DRIVE_SUPPORT
+      if (i == 0 ? !mountSDCard() : !mountUSBDisk())
+        continue;
+    #else
+      if (i == 1 || !mountSDCard())
+        continue;
+    #endif
+
+    if (f_open(&file, paths[i], FA_CREATE_ALWAYS | FA_WRITE) != FR_OK)
+      continue;
+
+    exportFile = &file;
+    exportOk = true;
+    exportSettings();
+
+    if (f_close(&file) != FR_OK)
+      exportOk = false;
+
+    if (exportOk)
+      return paths[i];
+  }
+
+  return NULL;
+}

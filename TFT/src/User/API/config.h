@@ -8,6 +8,7 @@ extern "C" {
 #include <stdbool.h>
 
 #define CONFIG_FILE_PATH "config.ini"
+#define CONFIG_EXPORT_FILE "config_backup.ini"  // written by exportConfigFile()
 #define LINE_MAX_CHAR    200
 
 //-----------------------------Limits
@@ -68,6 +69,8 @@ extern "C" {
 void resetConfig(void);
 bool getConfigFromFile(char * configPath);
 bool getLangFromFile(char * rootDir);
+
+const char * exportConfigFile(void);  // export current settings, returns path or NULL
 
 #ifdef __cplusplus
 }
