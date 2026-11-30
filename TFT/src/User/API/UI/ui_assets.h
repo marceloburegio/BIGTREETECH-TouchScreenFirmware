@@ -5,21 +5,32 @@
 
 #include <stdint.h>
 
+// ui_assets.bin (SD card root), copied to the SPI flash at boot: header + payload
+#define UI_ASSETS_FILE          "ui_assets.bin"
+#define UI_ASSETS_MAGIC         0x53414955UL  // "UIAS"
+#define UI_ASSETS_SIGN          0x031417FAUL  // CRC-32 of the payload
+#define UI_ASSETS_SIZE          4244  // payload bytes
+#define UI_ASSETS_VERSION       1
+#define UI_ASSETS_HEADER_SIZE   16
+
 #define SANS_WIDTH        8
 #define SANS_HEIGHT       16
 #define SANS_GLYPH_BYTES  16  // column major: 2 bytes per column, high bit = top pixel
 #define SANS_ASCII_COUNT  95  // 0x20..0x7E
 #define SANS_EXTRA_COUNT  27  // \xe1\xe0\xe2\xe3\xe7\xe9\xea\xed\xf3\xf4\xf5\xfa\xfc\xc1\xc0\xc2\xc3\xc7\xc9\xca\xcd\xd3\xd4\xd5\xda\xdc\xb0
 
-extern const uint8_t sansGlyphs[SANS_ASCII_COUNT + SANS_EXTRA_COUNT][SANS_GLYPH_BYTES];
-extern const uint8_t sansBoldGlyphs[SANS_ASCII_COUNT][SANS_GLYPH_BYTES];
+// payload offsets
+#define SANS_NORMAL_OFFSET  0  // SANS_ASCII_COUNT + SANS_EXTRA_COUNT glyphs
+#define SANS_BOLD_OFFSET    1952  // SANS_ASCII_COUNT glyphs
+
 extern const uint8_t sansExtraCodes[SANS_EXTRA_COUNT];  // code point (Latin-1) of each extra glyph
+extern const char sansExtraBase[SANS_EXTRA_COUNT];      // ASCII fallback of each extra glyph
 
 typedef struct
 {
   uint8_t width;
   uint8_t height;
-  const uint8_t * alpha;  // 2 bits per pixel (0 = background, 3 = full color), row major, 4 pixels per byte
+  uint16_t offset;  // in the payload: 2 bits per pixel (0 = background, 3 = full color), row major, 4 pixels per byte
 } UI_ICON;
 
 extern const UI_ICON uiIconThermo;
@@ -27,7 +38,5 @@ extern const UI_ICON uiIconNozzle;
 extern const UI_ICON uiIconBed;
 extern const UI_ICON uiIconCheck;
 extern const UI_ICON uiIconClock;
-
-#define UI_ASSETS_BYTES 4311  // approximate flash size
 
 #endif

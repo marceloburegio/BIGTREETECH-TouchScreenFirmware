@@ -76,6 +76,7 @@ void HW_Init(void)
   LCD_RefreshDirection(infoSettings.rotated_ui);  // refresh display direction after reading settings
   scanUpdates();                                  // scan icon, fonts and config files
   checkflashSign();                               // check font/icon/config signature in SPI flash for update
+  checkUiAssets();                                // check the fonts and icons of the new UI (ui_assets.bin)
   initMachineSettings();                          // load default machine settings
 
   #if !defined(MKS_TFT)

@@ -43,9 +43,11 @@ extern "C" {
 
 #define ICON_ADDR(num)        ((num) * ICON_MAX_SIZE + CUSTOM_GCODE_ADDR + CUSTOM_GCODE_MAX_SIZE)
 #define INFOBOX_ADDR          (ICON_ADDR(ICON_PREVIEW) + ICON_MAX_SIZE)      // total byte size 0xA7F8
-#define SMALL_ICON_START_ADDR (INFOBOX_ADDR + INFOBOX_MAX_SIZE)
+#define UI_ASSETS_ADDR        (INFOBOX_ADDR + INFOBOX_MAX_SIZE)              // fonts and icons of the new UI (ui_assets.bin)
+#define UI_ASSETS_MAX_SIZE    0x10000
+#define SMALL_ICON_START_ADDR (UI_ASSETS_ADDR + UI_ASSETS_MAX_SIZE)
 #define SMALL_ICON_ADDR(num)  ((num) * SMALL_ICON_MAX_SIZE + SMALL_ICON_START_ADDR)
-#define FLASH_USED            (INFOBOX_ADDR + INFOBOX_MAX_SIZE)              // currently small icons are not used
+#define FLASH_USED            (UI_ASSETS_ADDR + UI_ASSETS_MAX_SIZE)          // currently small icons are not used
 
 #ifdef PORTRAIT_MODE
   #define STR_PORTRAIT STRINGIFY(PORTRAIT_MODE)
@@ -79,6 +81,7 @@ enum
 };
 
 void scanUpdates(void);
+void checkUiAssets(void);
 
 #ifdef __cplusplus
 }

@@ -375,6 +375,19 @@ static inline void saveflashSign(uint8_t * buf, uint32_t size)
   W25Qxx_WriteBuffer(buf, FLASH_SIGN_ADDR, size);
 }
 
+// warn (without blocking) when the fonts and icons of the new UI are missing or belong to another firmware build
+void checkUiAssets(void)
+{
+  if (uiAssetsCheck())
+    return;
+
+  GUI_Clear(BLACK);
+  GUI_DispStringInRectEOL(10, 10, LCD_WIDTH - 10, LCD_HEIGHT - 10, (uint8_t *) "UI assets missing or outdated.\n\n"
+                          "Copy " UI_ASSETS_FILE " (from the same release as the firmware) to the root of the SD card "
+                          "and restart.\n\nUntil then a fallback font is used.");
+  Delay_ms(4000);
+}
+
 void scanUpdates(void)
 {
   char * rootDir = NULL;
@@ -444,6 +457,10 @@ void scanUpdates(void)
     savedFlashSign[lang_sign] = LANGUAGE_CHECK_SIGN;
     updatedFlashSign = true;
   }
+
+  // fonts and icons of the new UI (copied only when the SPI flash does not have this exact file yet)
+  GET_FULL_PATH(curFilePath, rootDir, UI_ASSETS_FILE);
+  uiAssetsUpdate(curFilePath);
 
   // rename files
   scanRenameUpdate(rootDir);

@@ -4,6 +4,109 @@
 #include "ui_widgets.h"
 #include "includes.h"
 
+// fonts and icons (ui_assets.bin) live in the SPI flash at UI_ASSETS_ADDR: header + payload
+#define UI_PAYLOAD_ADDR (UI_ASSETS_ADDR + UI_ASSETS_HEADER_SIZE)
+
+_Static_assert(UI_ASSETS_HEADER_SIZE + UI_ASSETS_SIZE <= UI_ASSETS_MAX_SIZE, "ui_assets.bin does not fit in UI_ASSETS_MAX_SIZE");
+_Static_assert(UI_ASSETS_ADDR % W25QXX_SECTOR_SIZE == 0, "UI_ASSETS_ADDR must start on a sector");
+
+static bool uiAssetsValid = false;
+
+static uint32_t crc32Update(uint32_t crc, const uint8_t * buf, uint16_t len)  // same as zlib.crc32 (start with 0)
+{
+  crc = ~crc;
+
+  while (len--)
+  {
+    crc ^= *buf++;
+
+    for (uint8_t k = 0; k < 8; k++)
+      crc = (crc >> 1) ^ (0xEDB88320UL & -(crc & 1));
+  }
+
+  return ~crc;
+}
+
+static bool uiHeaderOk(const uint32_t * header)  // magic, signature, size, version
+{
+  return header[0] == UI_ASSETS_MAGIC && header[1] == UI_ASSETS_SIGN && header[2] == UI_ASSETS_SIZE &&
+         header[3] == UI_ASSETS_VERSION;
+}
+
+bool uiAssetsCheck(void)
+{
+  uint32_t header[UI_ASSETS_HEADER_SIZE / 4];
+  uint8_t buf[64];
+  uint32_t crc = 0;
+
+  W25Qxx_ReadBuffer((uint8_t *) header, UI_ASSETS_ADDR, sizeof(header));
+  uiAssetsValid = false;
+
+  if (!uiHeaderOk(header))
+    return false;
+
+  for (uint32_t pos = 0; pos < UI_ASSETS_SIZE; pos += sizeof(buf))
+  {
+    uint16_t len = MIN(sizeof(buf), UI_ASSETS_SIZE - pos);
+
+    W25Qxx_ReadBuffer(buf, UI_PAYLOAD_ADDR + pos, len);
+    crc = crc32Update(crc, buf, len);
+  }
+
+  uiAssetsValid = (crc == UI_ASSETS_SIGN);
+
+  return uiAssetsValid;
+}
+
+bool uiAssetsOk(void)
+{
+  return uiAssetsValid;
+}
+
+UI_ASSETS_UPDATE uiAssetsUpdate(const char * path)
+{
+  FIL fp;
+  UINT rnum;
+  uint32_t header[UI_ASSETS_HEADER_SIZE / 4];
+  uint8_t buf[256];
+  UI_ASSETS_UPDATE result = UI_ASSETS_FILE_MISMATCH;
+
+  if (f_open(&fp, path, FA_OPEN_EXISTING | FA_READ) != FR_OK)
+    return UI_ASSETS_NO_FILE;
+
+  if (f_read(&fp, header, sizeof(header), &rnum) != FR_OK || rnum != sizeof(header) || !uiHeaderOk(header) ||
+      f_size(&fp) != UI_ASSETS_HEADER_SIZE + UI_ASSETS_SIZE)
+    goto done;  // a file of another firmware build: keep what is in the SPI flash
+
+  if (uiAssetsCheck())
+  {
+    result = UI_ASSETS_UP_TO_DATE;  // same data already in the SPI flash: no write
+    goto done;
+  }
+
+  for (uint32_t addr = UI_ASSETS_ADDR; addr < UI_ASSETS_ADDR + UI_ASSETS_HEADER_SIZE + UI_ASSETS_SIZE; addr += W25QXX_SECTOR_SIZE)
+  {
+    W25Qxx_EraseSector(addr);
+  }
+
+  // payload first, header last: an interrupted copy never looks valid
+  for (uint32_t pos = 0; pos < UI_ASSETS_SIZE; pos += rnum)
+  {
+    if (f_read(&fp, buf, sizeof(buf), &rnum) != FR_OK || rnum == 0)
+      break;
+
+    W25Qxx_WriteBuffer(buf, UI_PAYLOAD_ADDR + pos, rnum);
+  }
+
+  W25Qxx_WriteBuffer((uint8_t *) header, UI_ASSETS_ADDR, sizeof(header));
+  result = uiAssetsCheck() ? UI_ASSETS_UPDATED : UI_ASSETS_WRITE_FAILED;
+
+done:
+  f_close(&fp);
+
+  return result;
+}
+
 static uint16_t isqrt16(uint32_t v)  // largest n with n * n <= v
 {
   uint32_t n = 0;
@@ -118,25 +221,38 @@ void uiDrawIcon(int16_t x, int16_t y, const UI_ICON * icon, uint16_t color, uint
 {
   uint16_t shade[4] = {bg, blend565(color, bg, 1, 3), blend565(color, bg, 2, 3), color};
   uint16_t n = icon->width * icon->height;
+  uint8_t buf[32] = {0};
+
+  if (!uiAssetsValid)
+  { // no ui_assets.bin: leave the place of the icon empty
+    GUI_FillRectColor(x, y, x + icon->width, y + icon->height, bg);
+    return;
+  }
 
   LCD_SetWindow(x, y, x + icon->width - 1, y + icon->height - 1);
 
   for (uint16_t i = 0; i < n; i++)
   {
-    uint8_t a = (icon->alpha[i >> 2] >> (6 - 2 * (i & 3))) & 3;
+    if ((i >> 2) % sizeof(buf) == 0 && (i & 3) == 0)  // next 32 bytes (128 pixels) of the alpha
+      W25Qxx_ReadBuffer(buf, UI_PAYLOAD_ADDR + icon->offset + (i >> 2), MIN(sizeof(buf), (n + 3) / 4 - (i >> 2)));
+
+    uint8_t a = (buf[(i >> 2) % sizeof(buf)] >> (6 - 2 * (i & 3))) & 3;
 
     LCD_WR_16BITS_DATA(shade[a]);
   }
 }
 
-// next UTF-8 character -> glyph (NULL = end). Advances *p.
-static const uint8_t * sansNextGlyph(const char ** p, bool bold)
+// glyph index: 0..SANS_ASCII_COUNT-1 = 0x20..0x7E, then the extra glyphs (normal font only)
+#define SANS_GLYPH_END  -1
+
+// next UTF-8 character -> glyph index (SANS_GLYPH_END = end). Advances *p.
+static int16_t sansNextGlyph(const char ** p, bool bold)
 {
   const uint8_t * s = (const uint8_t *)*p;
   uint32_t cp;
 
   if (*s == 0)
-    return NULL;
+    return SANS_GLYPH_END;
 
   if (s[0] < 0x80)
   {
@@ -160,33 +276,52 @@ static const uint8_t * sansNextGlyph(const char ** p, bool bold)
   }
 
   if (cp >= 0x20 && cp <= 0x7E)
-    return bold ? sansBoldGlyphs[cp - 0x20] : sansGlyphs[cp - 0x20];
+    return cp - 0x20;
 
-  if (!bold)
+  for (uint8_t i = 0; i < SANS_EXTRA_COUNT; i++)
   {
-    for (uint8_t i = 0; i < SANS_EXTRA_COUNT; i++)
-    {
-      if (sansExtraCodes[i] == cp)
-        return sansGlyphs[SANS_ASCII_COUNT + i];
-    }
+    if (sansExtraCodes[i] == cp)  // the bold font has no extra glyphs: drawn with the ASCII fallback
+      return bold ? (sansExtraBase[i] - 0x20) : (SANS_ASCII_COUNT + i);
   }
 
-  return bold ? sansBoldGlyphs['?' - 0x20] : sansGlyphs['?' - 0x20];
+  return '?' - 0x20;
 }
 
 uint16_t uiSansWidth(const char * str)
 {
   uint16_t n = 0;
 
-  while (sansNextGlyph(&str, false) != NULL)
+  while (sansNextGlyph(&str, false) != SANS_GLYPH_END)
     n++;
 
   return n * SANS_WIDTH;
 }
 
-static void sansDrawGlyph(int16_t x, int16_t y, const uint8_t * g, uint16_t color, uint16_t bg)
+static void sansDrawGlyph(int16_t x, int16_t y, int16_t glyph, bool bold, uint16_t color, uint16_t bg)
 {
+  uint8_t g[SANS_GLYPH_BYTES];
+
   LCD_SetWindow(x, y, x + SANS_WIDTH - 1, y + SANS_HEIGHT - 1);
+
+  if (!uiAssetsValid)
+  { // no ui_assets.bin: plain ASCII 8x16 font of the SPI flash (row major, high bit = left pixel), no accents
+    char ch = (glyph >= SANS_ASCII_COUNT) ? sansExtraBase[glyph - SANS_ASCII_COUNT] : (char)(glyph + 0x20);
+
+    W25Qxx_ReadBuffer(g, _8X16_FONT_ADDR + (ch - 0x20) * SANS_GLYPH_BYTES, SANS_GLYPH_BYTES);
+
+    for (uint8_t row = 0; row < SANS_HEIGHT; row++)
+    {
+      for (uint8_t col = 0; col < SANS_WIDTH; col++)
+      {
+        LCD_WR_16BITS_DATA((g[row] & (0x80 >> col)) ? color : bg);
+      }
+    }
+
+    return;
+  }
+
+  W25Qxx_ReadBuffer(g, UI_PAYLOAD_ADDR + (bold ? SANS_BOLD_OFFSET : SANS_NORMAL_OFFSET) + glyph * SANS_GLYPH_BYTES,
+                    SANS_GLYPH_BYTES);
 
   for (uint8_t row = 0; row < SANS_HEIGHT; row++)
   {
@@ -209,7 +344,7 @@ void uiSansText(const GUI_RECT * rect, const char * str, UI_ALIGN align, bool bo
   int16_t shown = count;
   bool ellipsis = false;
   int16_t x, y = rect->y0;
-  const uint8_t * g;
+  int16_t g;
   const char * p = str;
 
   if (count > maxChars)
@@ -229,18 +364,18 @@ void uiSansText(const GUI_RECT * rect, const char * str, UI_ALIGN align, bool bo
   if (x > rect->x0)
     GUI_FillRectColor(rect->x0, y, x, y + SANS_HEIGHT, bg);
 
-  for (int16_t i = 0; i < shown && (g = sansNextGlyph(&p, bold)) != NULL; i++, x += SANS_WIDTH)
+  for (int16_t i = 0; i < shown && (g = sansNextGlyph(&p, bold)) != SANS_GLYPH_END; i++, x += SANS_WIDTH)
   {
-    sansDrawGlyph(x, y, g, color, bg);
+    sansDrawGlyph(x, y, g, bold, color, bg);
   }
 
   if (ellipsis)
   {
     p = dots;
 
-    for (int16_t i = shown; i < count && (g = sansNextGlyph(&p, bold)) != NULL; i++, x += SANS_WIDTH)
+    for (int16_t i = shown; i < count && (g = sansNextGlyph(&p, bold)) != SANS_GLYPH_END; i++, x += SANS_WIDTH)
     {
-      sansDrawGlyph(x, y, g, color, bg);
+      sansDrawGlyph(x, y, g, bold, color, bg);
     }
   }
 

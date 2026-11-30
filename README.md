@@ -111,8 +111,11 @@ Recommended Marlin options: `HOST_KEEPALIVE_FEATURE`, `BUSY_WHILE_HEATING`, `AUT
 `HOST_ACTION_COMMANDS`, `HOST_PROMPT_SUPPORT` and `HOST_STATUS_NOTIFICATIONS`. The filter for the
 "Heat Soak <N>s" status notifications (sent every second during the soak) expects Marlin with `LCD_LANGUAGE en`.
 
-The window texts come from the language packs (labels `heat_wait_*`). The built-in 8x16 font used by the window covers
-ASCII, the Portuguese accented letters and the degree sign; other characters are drawn as `?`.
+The window texts come from the language packs (labels `heat_wait_*`). The 8x16 sans serif font used by the window
+covers ASCII, the Portuguese accented letters and the degree sign; other characters are drawn as `?`.
+
+The fonts and icons of the window are in **`ui_assets.bin`**, which must be on the root of the SD card (see
+[Updating from the Upstream Firmware](#updating-from-the-upstream-firmware)).
 
 ### Load/Unload and Lost "ok"
 
@@ -134,13 +137,18 @@ ASCII, the Portuguese accented letters and the degree sign; other characters are
 - The settings format changed (new `files_thumbnail` key): the settings are reset on the first boot. Copy
   `config.ini` to the SD card together with the firmware binary (or use **Backup** first and rename the file).
 - The language packs changed (new labels): copy the language file again if you use one.
-- Fonts and icons do not need to be updated: the new ones are built into the firmware.
+- Copy **`ui_assets.bin`** (from `Copy to SD Card root directory to update`) to the **root** of the SD card together
+  with the firmware binary. It holds the fonts and icons of the new screens; the TFT copies it to the SPI flash at
+  boot, only when it changed, so it can stay on the card. It must come from the same build as the firmware binary.
+  Without it the TFT shows a message at boot and the new screens use a plain font without accents and no icons.
+- The regular fonts and icons (`TFT35/font`, `TFT35/bmp`) do not need to be updated.
 
 ### UI Tools
 
 The new screens are designed with the layout engine in [`tools/ui`](tools/ui/README.md): a screen described in JSON is
 rendered as a pixel accurate preview (same fonts, same drawing algorithms and RGB565 colors as the TFT) and written as
-a C header with its positions and colors. `gen_ui_assets.py` generates the fonts and icons built into the firmware.
+a C header with its positions and colors. `gen_ui_assets.py` generates `ui_assets.bin` (fonts and icons) and the
+headers the firmware uses to read it.
 
 ## Supported Screens
 

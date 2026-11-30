@@ -82,8 +82,8 @@ Recommended Marlin options: `HOST_KEEPALIVE_FEATURE` (2 s), `BUSY_WHILE_HEATING`
 `LCD_LANGUAGE en`.
 
 The window uses new drawing primitives (`API/UI/ui_widgets.c`: rounded rectangle, progress bar, icons with 2-bit
-alpha, 8x16 sans serif text) and built-in assets (`API/UI/ui_assets.c`, ~4.3 KB of flash): two 8x16 sans serif
-fonts and five icons. Only the firmware binary is needed (no SPI flash update). Positions and colors come from
+alpha, 8x16 sans serif text), two 8x16 sans serif fonts and five icons, read from `ui_assets.bin` in the SPI flash
+(see [Fonts and icons of the new UI](#fonts-and-icons-of-the-new-ui)). Positions and colors come from
 `API/UI/layout_heating.h`.
 
 Texts go through the language system. New labels: `HEAT_WAIT_TITLE`, `HEAT_WAIT_HIDE`, `HEAT_WAIT_LEFT`
@@ -92,8 +92,24 @@ language except Portuguese (`pt`) and Brazilian Portuguese (`br`). `LANGUAGE_FLA
 language packs changed: load a language pack again after updating. A label with an unexpected format falls back to
 the built-in English text.
 
-Known limitation: the built-in 8x16 font covers ASCII, the Portuguese accented letters and the degree sign. Other
+Known limitation: the 8x16 sans serif font covers ASCII, the Portuguese accented letters and the degree sign. Other
 characters of a translated label are drawn as `?` (the title uses the regular font and is not limited).
+
+### Fonts and icons of the new UI
+
+- The 8x16 sans serif fonts and the icons of the new UI moved from the firmware binary to the SPI flash: they are
+  now in **`ui_assets.bin`** (`Copy to SD Card root directory to update/ui_assets.bin`, 4,260 bytes), which goes to
+  the **root of the SD card** (or USB drive) together with the firmware. 3.2 KB less flash (89.9% -> 88.6% on the
+  TFT35 V3), and room for the new screens to come.
+- At boot the TFT copies the file to the SPI flash only if it belongs to this firmware build and the SPI flash does
+  not have it yet, so it can stay on the card. The file has a 16-byte header (magic `UIAS`, CRC-32 of the data,
+  size, format version); the firmware knows the CRC-32 it expects (`UI_ASSETS_SIGN` in `ui_assets.h`) and checks
+  the copy in the SPI flash at every boot. The header is written last, so an interrupted copy is never used.
+- New SPI flash area `UI_ASSETS_ADDR` (64 KB) right after the infobox image; `FLASH_USED` and the (unused) small
+  icon area moved after it. On the TFT35: `0x7BF000`-`0x7CF000` of 8 MB.
+- Without a valid copy the TFT still works: a message at boot explains which file is missing (4 s, it does not
+  stop the boot), texts use the plain ASCII 8x16 font of the SPI flash (accents dropped: "a" for "á") and the icons
+  are left empty.
 
 ### Languages
 
@@ -106,11 +122,11 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   - `engine.py`: layout engine. Renders a screen described in JSON as a pixel accurate preview (TFT fonts, the same
     drawing algorithms as `API/UI/ui_widgets.c`, RGB565 colors) and writes `generated/layout_<screen>.h` with its
     positions and colors;
-  - `gen_ui_assets.py`: writes `TFT/src/User/API/UI/ui_assets.c/.h` (fonts and icons) and `layout_<screen>.h`;
-    `--check` reports whether they are up to date;
+  - `gen_ui_assets.py`: writes `ui_assets.bin` (fonts and icons), `TFT/src/User/API/UI/ui_assets.c/.h` (its
+    signature, size and offsets) and `layout_<screen>.h`; `--check` reports whether they are up to date;
   - `icons.py`: original vector icons; `make_font.py`: builds the 8x16 sans serif fonts from DejaVu Sans Mono;
   - `screens/heating.json`: the heating window; `fonts/`: the 8x16 fonts and the DejaVu fonts license.
-- The tools reproduce the committed `ui_assets.c/.h` and `layout_heating.h` byte by byte. The title of the heating
+- The tools reproduce the committed `ui_assets.bin`, `ui_assets.c/.h` and `layout_heating.h` byte by byte. The title of the heating
   window now has a fixed width in the layout, so `LY_HEATING_TITLE_RECT` no longer depends on the sample text
   (`x1` 346 -> 436; the firmware already clipped the title at that position).
 
@@ -124,7 +140,7 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 | | Flash | RAM |
 |---|---|---|
 | Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
-| This fork | 224,720 B (89.9%) | 65,164 B (49.7%) |
+| This fork | 221,384 B (88.6%) | 65,164 B (49.7%) |
 
 Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keeps a static 43.9 KB state with the
 32 KB inflate dictionary.
@@ -132,7 +148,7 @@ Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keep
 ## Credits
 
 - Base firmware: BIGTREETECH TouchScreenFirmware contributors (GPL-3.0).
-- The built-in 8x16 fonts are bitmaps derived from **DejaVu Sans Mono** and **DejaVu Sans Mono Bold**
+- The 8x16 sans serif fonts are bitmaps derived from **DejaVu Sans Mono** and **DejaVu Sans Mono Bold**
   ([DejaVu fonts license](https://dejavu-fonts.github.io/License.html), based on the Bitstream Vera license).
 - QOI format: Dominic Szablewski, [qoiformat.org](https://qoiformat.org) (the decoder in `ui_draw.c` is a new
   implementation of the specification).

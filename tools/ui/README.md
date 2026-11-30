@@ -1,6 +1,7 @@
 # UI tools
 
-Tools used to design the new screens of this fork and to generate the assets that are built into the firmware.
+Tools used to design the new screens of this fork and to generate the fonts and icons of those screens
+(`ui_assets.bin`, copied by the TFT to its SPI flash) and the C headers the firmware compiles.
 They run on a PC (Python 3 with [Pillow](https://pypi.org/project/pillow/); `make_font.py` also needs
 [matplotlib](https://pypi.org/project/matplotlib/) for the DejaVu fonts).
 
@@ -11,7 +12,7 @@ pip install pillow matplotlib
 | File | What it does |
 |---|---|
 | `engine.py` | Layout engine: renders a screen described in JSON (`screens/`) as a pixel accurate preview and writes a C header with its positions and colors |
-| `gen_ui_assets.py` | Writes the files the firmware compiles: `TFT/src/User/API/UI/ui_assets.c/.h` (fonts and icons) and `layout_<screen>.h` |
+| `gen_ui_assets.py` | Writes `Copy to SD Card root directory to update/ui_assets.bin` (fonts and icons) and the files the firmware compiles: `TFT/src/User/API/UI/ui_assets.c/.h` (signature, size and offsets of `ui_assets.bin`) and `layout_<screen>.h` |
 | `icons.py` | Original vector icons (100x100 grid), rendered with anti-aliasing over a given background |
 | `make_font.py` | Builds the 8x16 sans serif bitmap fonts of `fonts/` from DejaVu Sans Mono |
 | `screens/_theme.json` | Color palettes (`mint`, `amber`, `blue`, `light`) and the extra fonts |
@@ -35,6 +36,9 @@ pip install pillow matplotlib
    ```sh
    python gen_ui_assets.py             # --check only reports whether the files are up to date
    ```
+
+   Copy the new `ui_assets.bin` to the root of the SD card together with the new firmware binary: the firmware only
+   accepts the `ui_assets.bin` generated with it (`UI_ASSETS_SIGN`, the CRC-32 of its data).
 
 `preview/` and `generated/` are not versioned.
 
@@ -83,5 +87,7 @@ python make_font.py 8 16 13
 python make_font.py 8 16 13 fonts/sans_8x16_bold.fon bold
 ```
 
-The firmware only embeds the characters it needs (`EXTRA` in `gen_ui_assets.py`: ASCII, the Portuguese accented
-letters and the degree sign for the normal font; ASCII for the bold one), to save flash.
+`ui_assets.bin` only carries the characters the firmware needs (`EXTRA` in `gen_ui_assets.py`: ASCII, the Portuguese
+accented letters and the degree sign for the normal font; ASCII for the bold one). `EXTRA_BASE` is the letter used
+for each of them, without the accent, when `ui_assets.bin` is missing and the TFT falls back to its plain ASCII
+8x16 font.
