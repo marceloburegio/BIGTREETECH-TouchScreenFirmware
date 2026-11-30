@@ -1,0 +1,49 @@
+{
+  "_doc": "Palettes shared by all screens. Colors: '#RRGGBB'; in the screens use '@name'. --palette <name> overrides only the keys of that palette. 'fonts' adds the 8x16 sans serif fonts.",
+  "default_palette": "mint",
+  "fonts": {
+    "small": {
+      "file": "fonts/sans_8x16.fon",
+      "w": 8,
+      "h": 16
+    },
+    "small_bold": {
+      "file": "fonts/sans_8x16_bold.fon",
+      "w": 8,
+      "h": 16
+    }
+  },
+  "palettes": {
+    "mint": {
+      "bg": "#14161B",
+      "rail": "#1B1E25",
+      "card": "#242832",
+      "card_hi": "#323846",
+      "track": "#353A47",
+      "text": "#E8EAF0",
+      "text_dim": "#9AA1B2",
+      "accent": "#3DDCA0",
+      "warn": "#F2B33D",
+      "danger": "#F05A5A",
+      "hot": "#FF7A45",
+      "cold": "#5AB4F0"
+    },
+    "amber": {
+      "accent": "#FFA62B"
+    },
+    "blue": {
+      "accent": "#4EA8FF"
+    },
+    "light": {
+      "bg": "#E9ECF1",
+      "rail": "#DDE1E8",
+      "card": "#FFFFFF",
+      "card_hi": "#D3D8E2",
+      "track": "#CBD1DC",
+      "text": "#1B1E25",
+      "text_dim": "#5D6575",
+      "accent": "#12A877"
+    }
+  },
+  "sample": {}
+}

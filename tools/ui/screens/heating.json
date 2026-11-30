@@ -1,0 +1,199 @@
+{
+ "_doc": "Heating window (Menu/HeatWaitMenu.c): shown over the Printing menu while Marlin waits for the heaters (M190/M109, G29 preheat and heat soak) or runs a long G4. Title 12x24 (firmware font), values 8x16 sans, button 8x16 sans bold. The texts here are only samples: the firmware uses the language labels.",
+ "background": "@bg",
+ "sample": {
+  "nozzle_cur": 182,
+  "nozzle_tgt": 245,
+  "nozzle_pct": 74,
+  "nozzle_eta": "~1m40s",
+  "bed_cur": 75,
+  "bed_tgt": 75,
+  "bed_pct": 100,
+  "wait_msg": "Settling the bed (9 min)",
+  "wait_pct": 31,
+  "wait_left": "6:12"
+ },
+ "elements": [
+  {
+   "type": "rect",
+   "id": "window",
+   "x": 24,
+   "y": 16,
+   "w": 432,
+   "h": 288,
+   "radius": 16,
+   "fill": "@card"
+  },
+  {
+   "type": "icon",
+   "x": 44,
+   "y": 28,
+   "size": 28,
+   "name": "thermo",
+   "color": "@hot",
+   "bg": "@card",
+   "id": "icon_title"
+  },
+  {
+   "type": "text",
+   "x": 82,
+   "y": 30,
+   "text": "Preparing print",
+   "font": "normal",
+   "id": "title",
+   "w": 354
+  },
+  {
+   "type": "icon",
+   "x": 44,
+   "y": 78,
+   "size": 24,
+   "name": "nozzle",
+   "color": "@hot",
+   "bg": "@card",
+   "id": "icon_nozzle"
+  },
+  {
+   "type": "text",
+   "x": 78,
+   "y": 82,
+   "text": "Nozzle",
+   "font": "small",
+   "color": "@text_dim",
+   "id": "lbl_nozzle",
+   "w": 48
+  },
+  {
+   "type": "text",
+   "x": 130,
+   "y": 82,
+   "text": "{nozzle_cur} / {nozzle_tgt}°",
+   "font": "small",
+   "id": "nozzle_val",
+   "w": 150
+  },
+  {
+   "type": "text",
+   "x": 300,
+   "y": 82,
+   "text": "{nozzle_eta}",
+   "font": "small",
+   "id": "nozzle_eta",
+   "w": 136,
+   "align": "right",
+   "color": "@text_dim"
+  },
+  {
+   "type": "bar",
+   "id": "nozzle_bar",
+   "x": 44,
+   "y": 110,
+   "w": 392,
+   "h": 10,
+   "value": "{nozzle_pct}",
+   "fill": "@hot"
+  },
+  {
+   "type": "icon",
+   "x": 44,
+   "y": 138,
+   "size": 24,
+   "name": "bed",
+   "color": "@accent",
+   "bg": "@card",
+   "id": "icon_bed"
+  },
+  {
+   "type": "text",
+   "x": 78,
+   "y": 142,
+   "text": "Hotbed",
+   "font": "small",
+   "color": "@text_dim",
+   "id": "lbl_bed",
+   "w": 48
+  },
+  {
+   "type": "text",
+   "x": 130,
+   "y": 142,
+   "text": "{bed_cur} / {bed_tgt}°",
+   "font": "small",
+   "id": "bed_val",
+   "w": 150
+  },
+  {
+   "type": "icon",
+   "x": 412,
+   "y": 138,
+   "size": 24,
+   "name": "check",
+   "color": "@accent",
+   "bg": "@card",
+   "id": "icon_bed_ok"
+  },
+  {
+   "type": "bar",
+   "id": "bed_bar",
+   "x": 44,
+   "y": 170,
+   "w": 392,
+   "h": 10,
+   "value": "{bed_pct}",
+   "fill": "@accent"
+  },
+  {
+   "type": "icon",
+   "x": 44,
+   "y": 198,
+   "size": 24,
+   "name": "clock",
+   "color": "@warn",
+   "bg": "@card",
+   "id": "icon_wait"
+  },
+  {
+   "type": "text",
+   "x": 78,
+   "y": 202,
+   "text": "{wait_msg}",
+   "font": "small",
+   "id": "wait_msg",
+   "w": 250,
+   "color": "@text_dim"
+  },
+  {
+   "type": "text",
+   "x": 336,
+   "y": 202,
+   "text": "{wait_left} left",
+   "font": "small",
+   "id": "wait_left",
+   "w": 100,
+   "align": "right"
+  },
+  {
+   "type": "bar",
+   "id": "wait_bar",
+   "x": 44,
+   "y": 230,
+   "w": 392,
+   "h": 10,
+   "value": "{wait_pct}",
+   "fill": "@warn"
+  },
+  {
+   "type": "button",
+   "id": "btn_hide",
+   "touch": true,
+   "x": 336,
+   "y": 252,
+   "w": 100,
+   "h": 40,
+   "radius": 10,
+   "fill": "@card_hi",
+   "label": "Hide",
+   "font": "small_bold"
+  }
+ ]
+}

@@ -100,6 +100,20 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 - Brazilian Portuguese (`br`) review: buttons in the infinitive, "Bico" instead of "Hotend", untranslated labels
   translated, a broken `\n` fixed. Icon labels kept within 10 characters (120 px with the 12 px font).
 
+### UI tools
+
+- New folder [`tools/ui`](tools/ui/README.md) with the PC tools used to design the new screens (Python 3 + Pillow):
+  - `engine.py`: layout engine. Renders a screen described in JSON as a pixel accurate preview (TFT fonts, the same
+    drawing algorithms as `API/UI/ui_widgets.c`, RGB565 colors) and writes `generated/layout_<screen>.h` with its
+    positions and colors;
+  - `gen_ui_assets.py`: writes `TFT/src/User/API/UI/ui_assets.c/.h` (fonts and icons) and `layout_<screen>.h`;
+    `--check` reports whether they are up to date;
+  - `icons.py`: original vector icons; `make_font.py`: builds the 8x16 sans serif fonts from DejaVu Sans Mono;
+  - `screens/heating.json`: the heating window; `fonts/`: the 8x16 fonts and the DejaVu fonts license.
+- The tools reproduce the committed `ui_assets.c/.h` and `layout_heating.h` byte by byte. The title of the heating
+  window now has a fixed width in the layout, so `LY_HEATING_TITLE_RECT` no longer depends on the sample text
+  (`x1` 346 -> 436; the firmware already clipped the title at that position).
+
 ### Flash and RAM (BIGTREE_GD_TFT35_V3_0)
 
 | | Flash | RAM |

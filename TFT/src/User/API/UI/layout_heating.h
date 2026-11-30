@@ -19,7 +19,7 @@
 
 #define LY_HEATING_WINDOW_RECT               { 24,  16, 456, 304}
 #define LY_HEATING_ICON_TITLE_RECT           { 44,  28,  72,  56}
-#define LY_HEATING_TITLE_RECT                { 82,  30, 346,  54}
+#define LY_HEATING_TITLE_RECT                { 82,  30, 436,  54}
 #define LY_HEATING_ICON_NOZZLE_RECT          { 44,  78,  68, 102}
 #define LY_HEATING_LBL_NOZZLE_RECT           { 78,  82, 126,  98}
 #define LY_HEATING_NOZZLE_VAL_RECT           {130,  82, 280,  98}
