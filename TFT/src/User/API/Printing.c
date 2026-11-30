@@ -60,18 +60,21 @@ static void clearQueueAndMore(void)
 
 void breakAndContinue(void)
 {
+  hostPromptClear();
   clearQueueAndMore();
   sendEmergencyCmd("M108\n");
 }
 
 void resumeAndPurge(void)
 {
+  hostPromptClear();
   clearQueueAndMore();
   sendEmergencyCmd("M876 S0\n");
 }
 
 void resumeAndContinue(void)
 {
+  hostPromptClear();
   clearQueueAndMore();
   sendEmergencyCmd("M876 S1\n");
 }

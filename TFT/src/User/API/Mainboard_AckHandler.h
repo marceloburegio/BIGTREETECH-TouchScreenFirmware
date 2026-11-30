@@ -13,6 +13,11 @@ bool getHostDialog(void);
 void setCurrentAckSrc(SERIAL_PORT_INDEX portIndex);
 void parseAck(void);
 
+// host prompt (//action:prompt_*) waiting for an answer
+bool hostPromptIsPending(void);
+void hostPromptReshow(void);
+void hostPromptClear(void);
+
 #ifdef __cplusplus
 }
 #endif

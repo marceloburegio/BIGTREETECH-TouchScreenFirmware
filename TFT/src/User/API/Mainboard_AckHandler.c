@@ -57,6 +57,51 @@ static struct HOST_ACTION
   uint8_t button;             // number of buttons
 } hostAction;
 
+// a prompt shown with buttons stays "pending" until the TFT answers it (M876/M108)
+// or Marlin sends "prompt_end". While pending, Marlin is blocked waiting for the answer (e.g. the
+// "PurgeMore/Continue" prompt at the end of M701), so menus can show it again instead of a reminder
+// that would hide it (see menuLoadUnload)
+static bool hostPromptPending = false;
+
+static void showHostPrompt(void)
+{
+  switch (hostAction.button)
+  {
+    case 0:
+      popupDialog(DIALOG_TYPE_ALERT, "Message", hostAction.prompt_begin,
+                  LABEL_CONFIRM, LABEL_NULL, setRunoutAlarmFalse, NULL, NULL);
+      break;
+
+    case 1:
+      hostPromptPending = true;
+      popupDialog(DIALOG_TYPE_ALERT, "Action command", hostAction.prompt_begin,
+                  hostAction.prompt_button[0], LABEL_NULL, breakAndContinue, NULL, NULL);
+      break;
+
+    case 2:
+      hostPromptPending = true;
+      popupDialog(DIALOG_TYPE_ALERT, "Action command", hostAction.prompt_begin,
+                  hostAction.prompt_button[0], hostAction.prompt_button[1], resumeAndPurge, resumeAndContinue, NULL);
+      break;
+  }
+}
+
+bool hostPromptIsPending(void)
+{
+  return hostPromptPending;
+}
+
+void hostPromptReshow(void)
+{
+  if (hostPromptPending)
+    showHostPrompt();
+}
+
+void hostPromptClear(void)
+{
+  hostPromptPending = false;
+}
+
 void setHostDialog(bool isHostDialog)
 {
   hostDialog = isHostDialog;
@@ -339,23 +384,11 @@ static inline void hostActionCommands(void)
   {
     BUZZER_PLAY(SOUND_NOTIFY);
 
-    switch (hostAction.button)
-    {
-      case 0:
-        popupDialog(DIALOG_TYPE_ALERT, "Message", hostAction.prompt_begin,
-                    LABEL_CONFIRM, LABEL_NULL, setRunoutAlarmFalse, NULL, NULL);
-        break;
-
-      case 1:
-        popupDialog(DIALOG_TYPE_ALERT, "Action command", hostAction.prompt_begin,
-                    hostAction.prompt_button[0], LABEL_NULL, breakAndContinue, NULL, NULL);
-        break;
-
-      case 2:
-        popupDialog(DIALOG_TYPE_ALERT, "Action command", hostAction.prompt_begin,
-                    hostAction.prompt_button[0], hostAction.prompt_button[1], resumeAndPurge, resumeAndContinue, NULL);
-        break;
-    }
+    showHostPrompt();
+  }
+  else if (ack_seen(":prompt_end"))  // Marlin closed the prompt (answered elsewhere or finished)
+  {
+    hostPromptPending = false;
   }
 }
 

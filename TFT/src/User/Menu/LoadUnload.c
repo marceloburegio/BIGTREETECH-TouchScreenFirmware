@@ -29,6 +29,22 @@ static const MENUITEMS loadUnloadItems = {
 static uint8_t tool_index = NOZZLE0;
 static CMD_TYPE lastCmd = NONE;
 
+// fix for the menu getting "stuck" after a filament load.
+// M701 only returns "ok" after Marlin gets an answer to its "PurgeMore/Continue" host prompt.
+// If a reminder popup replaced that prompt (same popup, last one wins), the answer was never sent
+// and every touch showed the reminder again. Now a touch shows the pending prompt again and, as
+// a last resort, after LOAD_UNLOAD_STUCK_MS the reminder offers to send "Continue" to Marlin.
+#define LOAD_UNLOAD_STUCK_MS 90000
+
+static uint32_t cmdStartTime = 0;
+
+static void forceContinue(void)
+{
+  hostPromptClear();
+  sendEmergencyCmd("M876 S1\n");  // answer "Continue" to a host prompt (PurgeMore/Continue)
+  sendEmergencyCmd("M108\n");     // break a "wait for user" (e.g. insert filament)
+}
+
 void menuLoadUnload(void)
 {
   KEY_VALUES key_num = KEY_IDLE;
@@ -53,7 +69,18 @@ void menuLoadUnload(void)
     // show reminder for process running if any button is pressed
     if (isPendingCmd() && key_num != KEY_IDLE)
     {
-      if ((lastCmd == UNLOAD_REQUESTED) || (lastCmd == UNLOAD_STARTED))
+      if (hostPromptIsPending())
+      { // Marlin is waiting for an answer to its prompt: show it again
+        hostPromptReshow();
+      }
+      else if ((lastCmd == LOAD_STARTED || lastCmd == UNLOAD_STARTED) &&
+               OS_GetTimeMs() - cmdStartTime > LOAD_UNLOAD_STUCK_MS)
+      { // no prompt visible and no "ok" for too long: offer to unblock Marlin
+        popupDialog(DIALOG_TYPE_QUESTION, (lastCmd == LOAD_STARTED) ? LABEL_LOAD : LABEL_UNLOAD,
+                    "Marlin is still waiting. Send Continue?", LABEL_CONTINUE, LABEL_CANCEL,
+                    forceContinue, NULL, NULL);
+      }
+      else if ((lastCmd == UNLOAD_REQUESTED) || (lastCmd == UNLOAD_STARTED))
       { // unloading in progress
         popupReminder(DIALOG_TYPE_INFO, LABEL_UNLOAD, LABEL_UNLOAD_STARTED);
       }
@@ -143,6 +170,7 @@ void menuLoadUnload(void)
             if (lastCmd == UNLOAD_REQUESTED)
             { // unload
               lastCmd = UNLOAD_STARTED;
+              cmdStartTime = OS_GetTimeMs();
 
               if (infoMachineSettings.firmwareType != FW_REPRAPFW)
                 mustStoreCmd("M702\n");
@@ -152,6 +180,7 @@ void menuLoadUnload(void)
             else  // LOAD_REQUESTED
             { // load
               lastCmd = LOAD_STARTED;
+              cmdStartTime = OS_GetTimeMs();
 
               if (infoMachineSettings.firmwareType != FW_REPRAPFW)
                 mustStoreCmd("M701\n");
