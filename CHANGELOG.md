@@ -3,7 +3,8 @@
 This fork is based on [BIGTREETECH TouchScreenFirmware](https://github.com/bigtreetech/BIGTREETECH-TouchScreenFirmware)
 tag `Vx.x.28` (commit `3c46b69`). It was developed and tested on a **BTT TFT35 V3 (GD32F205)**
 (`BIGTREE_GD_TFT35_V3_0`) connected to Marlin 2.1.3 on a BTT SKR v1.4 Turbo, printing from the TFT SD card and from
-the onboard SD card. Other TFT variants build, but were not tested on hardware.
+the onboard SD card. Also built, but not tested on hardware: `BIGTREE_TFT35_V3_0`, `BIGTREE_TFT43_V3_0`,
+`BIGTREE_TFT70_V3_0`, `BIGTREE_GD_TFT70_V3_0`, `BIGTREE_TFT24_V1_1` and `MKS_TFT32_V1_4`.
 
 ## Unreleased (2026-12-01)
 
@@ -17,8 +18,9 @@ the onboard SD card. Other TFT variants build, but were not tested on hardware.
 - **Faster file list**:
   - the search for a thumbnail stops at the first G-code line (it used to read up to 100 KB per file);
   - the page is drawn first (names and generic icons) and the thumbnails afterwards;
-  - each thumbnail is decoded into a RAM buffer and sent to the LCD in a single window (it used to set one LCD
-    window per pixel, so it was painted line by line); opaque pixels skip alpha blending;
+  - each thumbnail row is sent to the LCD in a single window while decoding (it used to set one LCD window per
+    pixel, so the thumbnail was painted slowly); only one row is buffered, so the RAM still fits the TFTs with
+    96 KB (e.g. the STM32 TFT35 V3) and the 160x140 thumbnails of the TFT70; opaque pixels skip alpha blending;
   - base64 is read in 512-byte blocks (one SD sector) with a bulk decoder (it used to call `f_read()` per byte);
   - the decoders (base64, inflate, PNG unfilter, QOI) are compiled with `-O2`; the rest stays `-Os`.
 
@@ -103,10 +105,10 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 | | Flash | RAM |
 |---|---|---|
 | Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
-| This fork | 224,608 B (89.9%) | 83,024 B (63.3%) |
+| This fork | 224,720 B (89.9%) | 65,164 B (49.7%) |
 
-Most of the extra RAM comes from enabling the PNG parser (the pngle decoder keeps a static 43.9 KB state with the
-32 KB inflate dictionary) and from the 18 KB thumbnail buffer.
+Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keeps a static 43.9 KB state with the
+32 KB inflate dictionary.
 
 ## Credits
 

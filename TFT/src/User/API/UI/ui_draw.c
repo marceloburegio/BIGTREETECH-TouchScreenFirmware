@@ -360,23 +360,47 @@ static THUMB_FAST uint16_t color_alpha_565(const uint8_t r0, const uint8_t g0, c
   return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
 }
 
-// the thumbnail is decoded into RAM and then sent to the LCD in a single window.
-// Before, every pixel set its own LCD window while decoding, so the icon was painted line by line.
-static uint16_t thumbBuffer[ICON_WIDTH * ICON_HEIGHT];  // 18 KB
+// The thumbnail is decoded one row at a time into thumbRow, and each complete row is sent to the LCD in a single
+// window (it used to set one LCD window per pixel, so the icon was painted slowly, line by line). A buffer for the
+// whole thumbnail would need ICON_WIDTH x ICON_HEIGHT x 2 bytes of RAM (18 KB on 480x320, 45 KB on 800x480), more
+// than some TFTs with the PNG parser have left.
+static uint16_t thumbRow[ICON_WIDTH];
+
+typedef void (* THUMB_ROW_CALLBACK)(void * ctx, uint16_t y);  // thumbRow holds row y of the thumbnail
+
+static void thumbRowToLcd(void * ctx, uint16_t y)
+{
+  const GUI_POINT * pos = (const GUI_POINT *) ctx;
+
+  THUMB_TIME_START(tLcd);
+  LCD_SetWindow(pos->x, pos->y + y, pos->x + ICON_WIDTH - 1, pos->y + y);
+
+  for (uint16_t x = 0; x < ICON_WIDTH; x++)
+  {
+    LCD_WR_16BITS_DATA(thumbRow[x]);
+  }
+
+  THUMB_TIME_ADD(lcd, tLcd);
+}
 
 static inline THUMB_FAST void on_draw_png_pixel(pngle_t * pngle, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t rgba[4])
 {
   const uint16_t color = color_alpha_565(0, 0, 0, rgba[0], rgba[1], rgba[2], rgba[3]);
 
-  (void) pngle;
-
-  // w x h > 1 only for interlaced PNGs (progressive blocks)
-  for (uint32_t yy = y; yy < y + h && yy < ICON_HEIGHT; yy++)
+  if (w == 1 && h == 1)  // non interlaced PNG: pixels come in row order
   {
-    for (uint32_t xx = x; xx < x + w && xx < ICON_WIDTH; xx++)
-    {
-      thumbBuffer[yy * ICON_WIDTH + xx] = color;
-    }
+    if (x < ICON_WIDTH)
+      thumbRow[x] = color;
+
+    if (x == ICON_WIDTH - 1 && y < ICON_HEIGHT)
+      thumbRowToLcd(pngle_get_user_data(pngle), y);
+  }
+  else  // interlaced PNG (progressive blocks, rare in G-code thumbnails): draw each block
+  {
+    const GUI_POINT * pos = (const GUI_POINT *) pngle_get_user_data(pngle);
+
+    if (x < ICON_WIDTH && y < ICON_HEIGHT)
+      GUI_FillRectColor(pos->x + x, pos->y + y, pos->x + MIN(x + w, ICON_WIDTH), pos->y + MIN(y + h, ICON_HEIGHT), color);
   }
 }
 
@@ -486,31 +510,14 @@ pngle_new_failed:
   return false;
 }
 
-// send the decoded thumbnail (thumbBuffer) to the LCD in a single window
-static void thumbBufferToLcd(GUI_POINT pos)
+static inline bool model_DirectDisplay_Base64PNG(GUI_POINT pos, FIL * gcodeFile)
 {
-  THUMB_TIME_START(tLcd);
-  LCD_SetWindow(pos.x, pos.y, pos.x + ICON_WIDTH - 1, pos.y + ICON_HEIGHT - 1);
+  if (!model_Process_Base64PNG(gcodeFile, &pos, on_draw_png_pixel, NULL))
+    return false;  // the caller shows the generic file icon (over any rows already drawn)
 
-  for (uint16_t i = 0; i < ICON_WIDTH * ICON_HEIGHT; i++)
-  {
-    LCD_WR_16BITS_DATA(thumbBuffer[i]);
-  }
-
-  THUMB_TIME_ADD(lcd, tLcd);
   #ifdef DEBUG_THUMB_TIMING
     thumbTiming.found++;
   #endif
-}
-
-static inline bool model_DirectDisplay_Base64PNG(GUI_POINT pos, FIL * gcodeFile)
-{
-  memset(thumbBuffer, 0, sizeof(thumbBuffer));  // black where the PNG has no pixels
-
-  if (!model_Process_Base64PNG(gcodeFile, &pos, on_draw_png_pixel, NULL))
-    return false;  // nothing drawn: the caller shows the generic file icon
-
-  thumbBufferToLcd(pos);
 
   return true;
 }
@@ -561,8 +568,8 @@ static inline THUMB_FAST int qoiReadByte(QOI_READER * r)
   return r->buf[r->pos++];
 }
 
-// decode the QOI thumbnail of the right size into thumbBuffer (RGB565, alpha blended over black)
-static THUMB_FAST bool model_Decode_Base64QOI(FIL * gcodeFile)
+// decode the QOI thumbnail of the right size row by row (RGB565, alpha blended over black); row_cb gets each row
+static THUMB_FAST bool model_Decode_Base64QOI(FIL * gcodeFile, THUMB_ROW_CALLBACK row_cb, void * ctx)
 {
   THUMB_TIME_START(tSearch);
   uint32_t base64_len = modelFileSeekToThumbnailBase64(gcodeFile, ICON_WIDTH, ICON_HEIGHT, true);
@@ -596,6 +603,7 @@ static THUMB_FAST bool model_Decode_Base64QOI(FIL * gcodeFile)
   uint8_t index[64][4];
   uint8_t px[4] = {0, 0, 0, 255};  // r, g, b, a
   uint8_t run = 0;
+  uint16_t col = 0, row = 0;
 
   memset(index, 0, sizeof(index));
 
@@ -667,7 +675,16 @@ static THUMB_FAST bool model_Decode_Base64QOI(FIL * gcodeFile)
       memcpy(index[(px[0] * 3 + px[1] * 5 + px[2] * 7 + px[3] * 11) % 64], px, 4);
     }
 
-    thumbBuffer[p] = color_alpha_565(0, 0, 0, px[0], px[1], px[2], px[3]);
+    thumbRow[col] = color_alpha_565(0, 0, 0, px[0], px[1], px[2], px[3]);
+
+    if (++col == ICON_WIDTH)
+    {
+      if (row_cb != NULL)
+        row_cb(ctx, row);
+
+      col = 0;
+      row++;
+    }
   }
 
   THUMB_TIME_ADD(decode, tDecode);
@@ -677,12 +694,34 @@ static THUMB_FAST bool model_Decode_Base64QOI(FIL * gcodeFile)
 
 static inline bool model_DirectDisplay_Base64QOI(GUI_POINT pos, FIL * gcodeFile)
 {
-  if (!model_Decode_Base64QOI(gcodeFile))
+  if (!model_Decode_Base64QOI(gcodeFile, thumbRowToLcd, &pos))
     return false;
 
-  thumbBufferToLcd(pos);
+  #ifdef DEBUG_THUMB_TIMING
+    thumbTiming.found++;
+  #endif
 
   return true;
+}
+
+static void thumbRowToFlash(void * ctx, uint16_t y)
+{
+  W25Qxx_DECODE * session = (W25Qxx_DECODE *) ctx;
+
+  (void) y;
+
+  for (uint16_t x = 0; x < ICON_WIDTH; x++)
+  {
+    session->buf[session->bnum++] = (uint8_t) (thumbRow[x] >> 8);
+    session->buf[session->bnum++] = (uint8_t) (thumbRow[x] & 0xFF);
+
+    if (session->bnum == 256)
+    {
+      W25Qxx_WritePage(session->buf, session->addr, 256);
+      session->addr += 256;
+      session->bnum = 0;
+    }
+  }
 }
 
 // same flash layout as model_DecodeToFlash_Base64PNG(): width, height, then RGB565 pixels high byte first
@@ -691,7 +730,9 @@ static inline bool model_DecodeToFlash_Base64QOI(FIL * gcodeFile, uint32_t addr)
   uint16_t w = ICON_WIDTH;
   uint16_t h = ICON_HEIGHT;
 
-  if (!model_Decode_Base64QOI(gcodeFile))
+  // first pass only validates: the SPI flash pages cannot be written twice without an erase, so a thumbnail that
+  // fails half way must not be written (the PNG decoder that runs next writes to the same pages)
+  if (!model_Decode_Base64QOI(gcodeFile, NULL, NULL))
     return false;
 
   W25Qxx_DECODE session = {0, addr, {}};
@@ -701,18 +742,8 @@ static inline bool model_DecodeToFlash_Base64QOI(FIL * gcodeFile, uint32_t addr)
   memcpy(session.buf + session.bnum, (uint8_t *) &h, sizeof(uint16_t));
   session.bnum += sizeof(uint16_t);
 
-  for (uint16_t i = 0; i < ICON_WIDTH * ICON_HEIGHT; i++)
-  {
-    session.buf[session.bnum++] = (uint8_t) (thumbBuffer[i] >> 8);
-    session.buf[session.bnum++] = (uint8_t) (thumbBuffer[i] & 0xFF);
-
-    if (session.bnum == 256)
-    {
-      W25Qxx_WritePage(session.buf, session.addr, 256);
-      session.addr += 256;
-      session.bnum = 0;
-    }
-  }
+  if (!model_Decode_Base64QOI(gcodeFile, thumbRowToFlash, &session))  // the search seeks to the start of the file
+    return false;
 
   W25Qxx_WritePage(session.buf, session.addr, session.bnum);
 
