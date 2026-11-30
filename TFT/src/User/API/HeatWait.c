@@ -50,6 +50,11 @@ void heatWaitOnMarlinW(int32_t secs)
 {
   mwTouch();
   mwLeft = secs;
+
+  // W: can grow during the soak: when a heater leaves its range and comes back, Marlin restarts its timer. Follow
+  // Marlin (a longer soak) instead of clamping to the time announced by "Heat soak for", which froze the countdown.
+  if (mwSoak && secs > mwSoakTotal)
+    mwSoakTotal = secs;
 }
 
 void heatWaitOnSoakStart(int32_t secs)

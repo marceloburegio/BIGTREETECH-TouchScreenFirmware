@@ -71,7 +71,9 @@ from the onboard media:
 How the wait is detected:
 
 - Marlin ends the temperature line with ` W:<seconds>` (or ` W:?`) during any heating wait, and sends
-  `Heat soak for <N>s` when the soak starts;
+  `Heat soak for <N>s` when the soak starts. The countdown follows ` W:` even when it grows past `<N>`: ` W:` is the
+  longest time left among the heaters (nozzle and bed), and the timer of a heater restarts when it leaves its range
+  (`TEMP_HYSTERESIS`) and comes back. Clamping to `<N>` froze the countdown for minutes;
 - printing from the TFT media, a queue with one entry per gcode sent and still without `ok` tells which gcode Marlin
   is executing (`M190`, `M109` or `G4`);
 - the `//action:notification Heat Soak <N>s` that Marlin sends every second during the soak is filtered (otherwise
@@ -140,7 +142,7 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 | | Flash | RAM |
 |---|---|---|
 | Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
-| This fork | 221,384 B (88.6%) | 65,164 B (49.7%) |
+| This fork | 221,408 B (88.6%) | 65,164 B (49.7%) |
 
 Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keeps a static 43.9 KB state with the
 32 KB inflate dictionary.
