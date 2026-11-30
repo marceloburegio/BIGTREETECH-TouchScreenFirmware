@@ -1599,5 +1599,6 @@ send_cmd:
     //
     infoHost.tx_slots--;
     infoHost.tx_count++;
+    InfoHost_NoteCmdSent();  // start of the lost "ok" timeout
   }
 }  // sendQueueCmd

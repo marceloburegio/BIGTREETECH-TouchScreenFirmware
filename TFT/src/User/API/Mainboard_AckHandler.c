@@ -263,6 +263,9 @@ static inline bool processKnownEcho(void)
     }
   }
 
+  if (strstr(ack_cache, "busy: ") != NULL)  // "busy: processing/paused for user/...": the printer is working
+    InfoHost_UpdateBusyTimestamp();
+
   // display the busy indicator
   drawBusySign();
 

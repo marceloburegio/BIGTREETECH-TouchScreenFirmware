@@ -66,8 +66,16 @@ void menuLoadUnload(void)
   {
     key_num = menuKeyGetValue();
 
+    // our M701/M702 already got its "ok": the load/unload is over
+    if ((lastCmd == LOAD_STARTED || lastCmd == UNLOAD_STARTED) && !isPendingCmd())
+      lastCmd = NONE;
+
     // show reminder for process running if any button is pressed
-    if (isPendingCmd() && key_num != KEY_IDLE)
+    // only when it matters. A pending gcode that is not ours (e.g. the end of a print) used to block every
+    // key, Back included ("Busy processing, please wait..."); Back, heat, cooldown, nozzle and temperature only queue
+    // gcodes, so they work. Blocked: our load/unload running, a pending Marlin prompt, or a new load/unload request.
+    if (isPendingCmd() && key_num != KEY_IDLE &&
+        (lastCmd != NONE || hostPromptIsPending() || key_num == KEY_ICON_0 || key_num == KEY_ICON_3))
     {
       if (hostPromptIsPending())
       { // Marlin is waiting for an answer to its prompt: show it again

@@ -13,6 +13,7 @@ extern "C" {
 #define FE_PRIORITY_DIVIDER 16     // a divider value of 16 -> run 6% of the time only. Use a power of 2 for performance reasons!
 #define CMD_PREFETCH_COUNT  1      // maximum number of gcodes to prefetch from TFT media and to copy into command queue
 #define ACK_TIMEOUT         15000  // 15 seconds (1 sec is 1000)
+#define ACK_LOST_TIMEOUT    30000  // pending gcode with no "ok" and no "busy:" for 30 s = "ok" lost (see InfoHost_HandleAckTimeout)
 #define MAX_MENU_DEPTH      10     // max sub menu depth
 
 // menu macros
@@ -58,6 +59,8 @@ typedef struct
   uint32_t tx_delay;            // Keep track of minimum delay (in ms) to apply between last sent gcode and next one to be sent to mainboard
   uint32_t rx_timestamp;        // keep track of last received ACK message timestamp
   uint32_t rx_ok_timestamp;     // keep track of last received ACK message OK response timestamp
+  uint32_t rx_progress_timestamp;  // last "ok", "busy:" or first pending gcode sent (lost "ok" detection)
+  uint16_t lost_ok_count;          // pending gcodes released because their "ok" never came (Monitoring menu)
   bool connected;               // TFT is connected to Marlin
   bool listening_mode;          // TFT is in listening mode from Marlin
   HOST_STATUS status;           // host is busy in printing execution (printing from USB serial, (remote) onboard media or remote host)
@@ -110,6 +113,8 @@ bool InfoHost_IsCmdFromTFTSendable(void);
 void InfoHost_HandleAckOk(int16_t target_tx_slots);
 
 void InfoHost_UpdateAckTimestamp(void);  // update last received ACK message timestamp
+void InfoHost_UpdateBusyTimestamp(void);  // "busy:" received (printer still working on a pending gcode)
+void InfoHost_NoteCmdSent(void);          // gcode sent (tx_count incremented)
 
 #ifdef __cplusplus
 }

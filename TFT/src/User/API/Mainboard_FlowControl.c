@@ -193,8 +193,21 @@ void loopProcessAndGUI(void)
 // handle ACK message timeout, if any. Return "true" if ACK message timed out
 static bool InfoHost_HandleAckTimeout(void)
 {
-  if (OS_GetTimeMs() - infoHost.rx_timestamp < ACK_TIMEOUT || infoHost.tx_count == 0)  // if no timeout or no pending gcode
+  if (infoHost.tx_count == 0)  // no pending gcode
     return false;
+
+  if (OS_GetTimeMs() - infoHost.rx_timestamp < ACK_TIMEOUT)  // the printer is talking...
+  {
+    // ...but that alone does not prove a pending gcode is still running: with temperature auto report the
+    // printer talks every second, so the timeout above never fired and a lost "ok" left the gcode pending forever
+    // (isPendingCmd() always true: e.g. the Load/Unload menu answered every touch, Back included, with "Busy
+    // processing, please wait..." for minutes after a print). Marlin sends "busy:" every 2 s while it works on a
+    // gcode (HOST_KEEPALIVE_FEATURE), so no "ok" and no "busy:" for ACK_LOST_TIMEOUT means the "ok" was lost.
+    if (OS_GetTimeMs() - infoHost.rx_progress_timestamp < ACK_LOST_TIMEOUT)
+      return false;
+
+    infoHost.lost_ok_count++;
+  }
 
   infoHost.rx_timestamp = infoHost.rx_ok_timestamp = OS_GetTimeMs();  // update timestamp
 
@@ -210,6 +223,7 @@ void InfoHost_Init(bool isConnected)
   infoHost.tx_count = 0;
   infoHost.tx_delay = infoSettings.tx_delay;
   infoHost.rx_timestamp = infoHost.rx_ok_timestamp = OS_GetTimeMs();
+  infoHost.rx_progress_timestamp = infoHost.rx_ok_timestamp;
   infoHost.connected = isConnected;
   infoHost.listening_mode = false;  // temporary disable listening mode. Its configured status will be restored later by InfoHost_UpdateListeningMode()
   infoHost.status = HOST_STATUS_IDLE;
@@ -257,6 +271,7 @@ bool InfoHost_IsCmdFromTFTSendable(void)
 void InfoHost_HandleAckOk(int16_t target_tx_slots)
 {
   infoHost.rx_ok_timestamp = OS_GetTimeMs();  // update timestamp
+  infoHost.rx_progress_timestamp = infoHost.rx_ok_timestamp;
 
   // the following check should always be matched unless:
   // - an ACK message not related to a gcode originated by the TFT is received
@@ -320,4 +335,17 @@ void InfoHost_HandleAckOk(int16_t target_tx_slots)
 void InfoHost_UpdateAckTimestamp(void)
 {
   infoHost.rx_timestamp = OS_GetTimeMs();  // update timestamp
+}
+
+// "busy:" means the printer is still working on a pending gcode (see InfoHost_HandleAckTimeout)
+void InfoHost_UpdateBusyTimestamp(void)
+{
+  infoHost.rx_progress_timestamp = OS_GetTimeMs();
+}
+
+// the lost "ok" timeout of the first pending gcode starts when it is sent
+void InfoHost_NoteCmdSent(void)
+{
+  if (infoHost.tx_count == 1)
+    infoHost.rx_progress_timestamp = OS_GetTimeMs();
 }
