@@ -123,7 +123,8 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   (`LIVE_TEXT_COMMON_COLOR` enabled in `Configuration.h`): the hard coded black was meant for the light status icons
   of the official themes and disappeared on a dark icon. Comment it to use an official theme.
 - The status message of the Status Screen (and the end of print message of the Printing menu) no longer uses a fixed
-  white band with black text: the background follows `status_xyz_bg_color` (like the XYZ bar) and the text follows
+  white band with black text: the background follows `status_xyz_bg_color` (like the XYZ bar, painted with the background
+  color: `GUI_FillPrect` used the title color) and the text follows
   `menu_font_color`. The info icon and the title stay white, over the infobox image.
 
 ### Languages

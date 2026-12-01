@@ -247,7 +247,7 @@ static void statusDrawMsg(void)
                  (uint8_t *) msgTitle);
 
   GUI_SetBkColor(INFOMSG_BG_COLOR);
-  GUI_FillPrect(&msgRect);
+  GUI_ClearPrect(&msgRect);  // GUI_FillPrect would use the foreground color (the title color)
   Scroll_CreatePara(&scrollLine, (uint8_t *) msgBody, &msgRect);
   GUI_RestoreColorDefault();
 
