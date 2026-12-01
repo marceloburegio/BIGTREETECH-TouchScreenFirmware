@@ -90,8 +90,9 @@ extern const LABEL lcd_color_names[LCD_COLOR_COUNT];
 // colors scheme for gantry and infomsg in Status Screen / Printing menu
 #define GANTRY_XYZ_FONT_COLOR WHITE
 #define GANTRY_XYZ_BG_COLOR   infoSettings.status_xyz_bg_color
-#define INFOMSG_FONT_COLOR    BLACK
-#define INFOMSG_BG_COLOR      WHITE
+#define INFOMSG_TITLE_COLOR   WHITE                              // info icon and title, over the infobox image
+#define INFOMSG_FONT_COLOR    infoSettings.font_color            // message (was BLACK)
+#define INFOMSG_BG_COLOR      infoSettings.status_xyz_bg_color   // message background (was WHITE), same as the XYZ bar
 
 // colors scheme for live text (name and value) in Status Screen menu
 #define SS_NAME_COLOR    WHITE

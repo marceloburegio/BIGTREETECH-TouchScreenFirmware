@@ -117,6 +117,15 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   stop the boot), texts use the plain ASCII 8x16 font of the SPI flash (accents dropped: "a" for "á") and the icons
   are left empty.
 
+### Dark theme colors
+
+- The values of the Status Screen icons (temperatures, fan, speed) use the color of their names
+  (`LIVE_TEXT_COMMON_COLOR` enabled in `Configuration.h`): the hard coded black was meant for the light status icons
+  of the official themes and disappeared on a dark icon. Comment it to use an official theme.
+- The status message of the Status Screen (and the end of print message of the Printing menu) no longer uses a fixed
+  white band with black text: the background follows `status_xyz_bg_color` (like the XYZ bar) and the text follows
+  `menu_font_color`. The info icon and the title stay white, over the infobox image.
+
 ### Languages
 
 - Brazilian Portuguese (`br`) review: buttons in the infinitive, "Bico" instead of "Hotend", untranslated labels
@@ -146,7 +155,7 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 | | Flash | RAM |
 |---|---|---|
 | Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
-| This fork | 221,392 B (88.6%) | 65,164 B (49.7%) |
+| This fork | 221,400 B (88.6%) | 65,164 B (49.7%) |
 
 Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keeps a static 43.9 KB state with the
 32 KB inflate dictionary.

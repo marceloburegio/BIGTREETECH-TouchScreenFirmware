@@ -1540,7 +1540,8 @@
  * (e.g. for THEME_Rep Rap Firmware Dark theme).
  * Comment to use standard colors.
  */
-//#define LIVE_TEXT_COMMON_COLOR  // Default: commented (disabled)
+#define LIVE_TEXT_COMMON_COLOR  // Default: commented (disabled). Enabled in this fork: its icon theme draws the values
+                                // over a dark card. Comment it if you use an official theme with light status icons.
 
 /**
  * Show Embedded Thumbnails Of G-code Files
