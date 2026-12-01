@@ -61,6 +61,21 @@ Two causes, both fixed:
   unrelated gcode is pending (e.g. right after a print). It still shows the reminder while its own load/unload is
   running or a Marlin prompt is pending.
 
+### Command checksum: resend of the last gcodes
+
+With `command_checksum:1` every gcode goes with a line number and a checksum, and Marlin asks to resend a corrupted or
+missing line (`Error:checksum mismatch, Last Line: L` + `Resend: L+1`).
+
+- **Upstream kept only the last gcode sent.** With `advanced_ok` the TFT sends up to `tx_slots` gcodes ahead, so the
+  requested line was often not the last one: the TFT notified "Cmd not found", resynchronized with `M110` and the
+  gcodes on the way were lost (Marlin drops everything after a bad line). Now the last `MAX_TX_SLOTS` gcodes sent are
+  kept and, on `Resend: N`, the gcodes from N up to the last one sent are sent again, in order, before any new gcode.
+  The repeated `Resend: N` caused by the gcodes that were already on the way are ignored.
+- **No popup for a recovered line.** Marlin's `Error:...Last Line:` message is no longer shown (it beeped and opened a
+  popup in the middle of a print): the Monitoring menu counts the resends ("Pending gcodes: N lost:M resent:R"). A
+  popup ("Transmission error", with the line number) is shown only when a line cannot be resent and a gcode is lost.
+- `NO_LINE_NUMBER` lost its trailing `;` (it could not be used in an expression).
+
 ### Heating window
 
 A full screen window opens over the Printing menu while Marlin waits for the heaters, printing from the TFT media or
@@ -156,7 +171,7 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 | | Flash | RAM |
 |---|---|---|
 | Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
-| This fork | 221,400 B (88.6%) | 65,164 B (49.7%) |
+| This fork | 221,712 B (88.7%) | 66,804 B (51.0%) |
 
 Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keeps a static 43.9 KB state with the
 32 KB inflate dictionary.

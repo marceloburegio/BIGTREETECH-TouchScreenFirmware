@@ -1442,12 +1442,9 @@ void parseAck(void)
       // Required COMMAND_CHECKSUM feature enabled in TFT or managed by remote host
       if (ack_continue_seen("Last Line:"))
       {
-        if (getCmdLineNumberOk() != (uint32_t) ack_value())  // if error message not already displayed for the same line number
-        {
-          setCmdLineNumberOk((uint32_t) ack_value());
-          ack_seen(magic_error);      // just to reset ack_index to the beginning of the full error message to display
-          ackPopupInfo(magic_error);  // display error message
-        }
+        // the mainboard rejected a corrupted or missing line: the "Resend:" that comes next resends it. No popup here:
+        // handleCmdLineNumberMismatch() tells the user only if the line cannot be resent (a gcode would be lost)
+        setCmdLineNumberOk((uint32_t) ack_value());
       }
       else
       {

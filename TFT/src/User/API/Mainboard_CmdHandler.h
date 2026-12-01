@@ -35,6 +35,7 @@ void mustStoreScript(const char * format, ...);
 bool storeCmdFromUART(const CMD cmd, const SERIAL_PORT_INDEX portIndex);
 void clearCmdQueue(void);
 void handleCmdLineNumberMismatch(const uint32_t lineNumber);
+uint16_t getCmdResentCount(void);  // "Resend:" requests recovered by resending (Monitoring menu)
 void handleCmd(CMD cmd, const SERIAL_PORT_INDEX portIndex);
 void sendEmergencyCmd(const CMD emergencyCmd, const SERIAL_PORT_INDEX portIndex);
 void sendQueueCmd(void);

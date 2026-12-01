@@ -126,6 +126,9 @@ The fonts and icons of the window are in **`ui_assets.bin`**, which must be on t
   temperature auto report kept the TFT from ever timing out, and menus could stay blocked for good. It is released
   silently; the Monitoring menu shows how many were released ("Pending gcodes: N (lost M)"). `command_checksum:1` in
   `config.ini` makes Marlin ask for a resend of a corrupted line, which avoids most losses.
+- With `command_checksum:1`, the last gcodes sent are kept, so a corrupted line is resent even when other gcodes were
+  already on the way (`advanced_ok`); upstream kept only the last one and lost gcodes. A recovered line shows no popup
+  (the Monitoring menu counts the resends); a popup appears only if a gcode is lost.
 - The Load/Unload menu blocks only what it must: Back, heat, cooldown and the temperature work even while another
   gcode is pending.
 

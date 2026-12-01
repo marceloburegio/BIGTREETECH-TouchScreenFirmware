@@ -19,12 +19,30 @@ typedef struct
   uint8_t count;    // count of commands in the queue
 } GCODE_QUEUE;
 
+// Command retry (COMMAND_CHECKSUM feature enabled in TFT): with ADVANCED_OK up to tx_slots gcodes are on the way when
+// the mainboard asks to resend one of them ("Resend: N"), so the last gcodes sent are kept, not only the last one
+// (upstream kept one: a corrupted gcode followed by another one already sent was lost, with an M110 resync).
+// On "Resend: N" the gcodes from N up to the last one sent are sent again, in order, before any new gcode: the mainboard
+// drops everything after a bad line (flushes its RX buffer or rejects any line that is not the next one).
+#define CMD_RETRY_BUFFER_SIZE MAX_TX_SLOTS  // never more gcodes on the way than tx slots
+
 typedef struct
 {
-  uint32_t line_number;    // line number used as matching key with value reported by mainboard on "Resend: " ACK message
-  bool retry;              // flag set to "true" to trigger a command resend. Initially set to "false" (no need to resend)
-  int8_t retry_attempts;   // remaining retry attempts. Initially set to default max value CMD_RETRY_COUNT
-  GCODE_INFO gcode_info;   // command to resend
+  uint32_t line_number;   // line number sent with the gcode (0 = empty slot: line numbers start from 1)
+  int8_t retry_attempts;  // remaining retry attempts. Initially set to default max value CMD_RETRY_COUNT
+  GCODE_INFO gcode_info;  // gcode with line number and checksum, as sent
+} GCODE_SENT_INFO;
+
+typedef struct
+{
+  GCODE_SENT_INFO sent[CMD_RETRY_BUFFER_SIZE];  // ring buffer of the last gcodes sent with a line number
+  uint8_t index_w;        // ring buffer write position
+  bool retry;             // flag set to "true" while gcodes are being resent
+  uint32_t resend_next;   // next line number to resend
+  uint32_t resend_last;   // last line number to resend (the last one sent when "Resend:" was received)
+  uint32_t last_request;  // line number of the last "Resend:" handled
+  uint8_t swallow;        // further "Resend:" of last_request expected from the gcodes that were already on the way
+  uint16_t resent_count;  // "Resend:" handled with success (Monitoring menu)
 } GCODE_RETRY_INFO;
 
 typedef enum
@@ -250,21 +268,70 @@ static inline bool getCmd(void)
   return (cmd_port_index == PORT_1);  // if gcode is originated by TFT (SERIAL_PORT), return "true"
 }
 
+// the gcode sent with the given line number, if still in the retry buffer
+static GCODE_SENT_INFO * findCmdSent(uint32_t lineNumber)
+{
+  for (uint8_t i = 0; i < CMD_RETRY_BUFFER_SIZE; i++)
+  {
+    if (cmdRetryInfo.sent[i].line_number == lineNumber && lineNumber != 0)
+      return &cmdRetryInfo.sent[i];
+  }
+
+  return NULL;
+}
+
+// next gcode to resend (cmdRetryInfo.retry is true)
 static inline void getCmdFromCmdRetryInfo(void)
 {
-  cmd_ptr = cmdRetryInfo.gcode_info.gcode;
-  cmd_port_index = cmdRetryInfo.gcode_info.port_index;
+  GCODE_SENT_INFO * sent = findCmdSent(cmdRetryInfo.resend_next);
+
+  if (sent == NULL)  // cannot happen: the whole range was checked on "Resend:"; send an empty line, harmless
+  {
+    static char empty[] = "\n";
+
+    cmd_ptr = empty;
+    cmd_port_index = PORT_1;
+  }
+  else
+  {
+    cmd_ptr = sent->gcode_info.gcode;
+    cmd_port_index = sent->gcode_info.port_index;
+  }
+
   cmd_len = strlen(cmd_ptr);
 }
 
+// a gcode was sent again: move to the next one
+static inline void nextCmdRetry(void)
+{
+  GCODE_SENT_INFO * sent = findCmdSent(cmdRetryInfo.resend_next);
+
+  if (sent != NULL)
+    sent->retry_attempts--;  // update remaining retry attempts
+
+  if (++cmdRetryInfo.resend_next > cmdRetryInfo.resend_last)
+    cmdRetryInfo.retry = false;  // all gcodes resent
+}
+
+// store a gcode just sent with a line number (cmd_ptr already has the line number and the checksum)
 static inline void setCmdRetryInfo(uint32_t lineNumber)
 {
-  cmdRetryInfo.line_number = lineNumber;          // set line number to the provided value
-  cmdRetryInfo.retry = false;                     // set retry flag to "false" (no need to resend)
-  cmdRetryInfo.retry_attempts = CMD_RETRY_COUNT;  // set retry attempts to default max value CMD_RETRY_COUNT
+  GCODE_SENT_INFO * sent = &cmdRetryInfo.sent[cmdRetryInfo.index_w];
 
-  strncpy_no_pad(cmdRetryInfo.gcode_info.gcode, cmd_ptr, CMD_MAX_SIZE);  // copy command
-  cmdRetryInfo.gcode_info.port_index = cmd_port_index;                   // copy port index
+  if (lineNumber == NO_LINE_NUMBER)  // gcode too long, sent without line number: nothing to resend
+    return;
+
+  sent->line_number = lineNumber;
+  sent->retry_attempts = CMD_RETRY_COUNT;  // set retry attempts to default max value CMD_RETRY_COUNT
+  strncpy_no_pad(sent->gcode_info.gcode, cmd_ptr, CMD_MAX_SIZE);  // copy command
+  sent->gcode_info.port_index = cmd_port_index;                   // copy port index
+
+  cmdRetryInfo.index_w = (cmdRetryInfo.index_w + 1) % CMD_RETRY_BUFFER_SIZE;
+}
+
+uint16_t getCmdResentCount(void)
+{
+  return cmdRetryInfo.resent_count;
 }
 
 // purge gcode cmd or send it to the printer and then remove it from cmdQueue queue
@@ -311,10 +378,9 @@ static bool sendCmd(bool purge, bool avoidTerminal)
     cmdQueue.count--;
     cmdQueue.index_r = (cmdQueue.index_r + 1) % CMD_QUEUE_SIZE;
   }
-  else  // if there is a pending command to resend
+  else  // if a command was resent
   {
-    cmdRetryInfo.retry = false;     // disable command resend flag
-    cmdRetryInfo.retry_attempts--;  // update remaining retry attempts
+    nextCmdRetry();
   }
 
   if (!avoidTerminal && MENU_IS(menuTerminal))
@@ -541,33 +607,64 @@ static void syncTargetTemp(uint8_t index)
 
 void handleCmdLineNumberMismatch(const uint32_t lineNumber)
 {
-  // if no buffered command with the requested line number is found or it is found but the maximum number of retry
-  // attempts is reached, reset the line number with M110 just to try to avoid further retransmission requests for
-  // the same line number or for any out of synch command already sent to the mainboard (e.g. in case ADVANCED_OK
-  // feature is enabled in TFT)
-  if (cmdRetryInfo.line_number != lineNumber || cmdRetryInfo.retry_attempts == 0)
+  const uint32_t lastSent = getCmdLineNumber();  // line number of the last gcode sent by the TFT
+
+  // the gcodes already on the way when the mainboard asked for this line are rejected too, and each one can bring the
+  // same "Resend:" again: ignore those (the whole range is being resent anyway)
+  if (lineNumber == cmdRetryInfo.last_request && cmdRetryInfo.swallow > 0)
   {
-    if (getCmdLineNumberBase() != lineNumber)  // if notification not already displayed for the same line number
-    {
-      char msgText[MAX_MSG_LENGTH];
-
-      snprintf(msgText, MAX_MSG_LENGTH, "line: cur=%lu, exp=%lu", cmdRetryInfo.line_number, lineNumber);
-
-      addNotification(DIALOG_TYPE_ERROR, "Cmd not found", msgText, false);
-    }
-
-    setCmdLineNumberBase(lineNumber);  // set base line number of next command sent by the TFT to the requested line number
-
-    CMD cmd;
-
-    sprintf(cmd, "M110 N%lu", lineNumber);
-
-    sendEmergencyCmd(cmd);  // immediately send M110 command to set new base line number on mainboard
+    cmdRetryInfo.swallow--;
+    return;
   }
-  else  // if a command with the requested line number is present in the buffer and
-  {     // not already resent for the maximum retry attempts, mark it as to be sent
+
+  if (lineNumber == lastSent + 1)  // the mainboard asks for the next gcode, not sent yet: nothing to resend
+    return;
+
+  // resend from the requested line up to the last one sent: all of them must still be in the buffer
+  GCODE_SENT_INFO * sent = findCmdSent(lineNumber);
+  bool canResend = (sent != NULL && sent->retry_attempts > 0 && lineNumber <= lastSent);
+
+  for (uint32_t n = lineNumber; canResend && n <= lastSent; n++)
+  {
+    if (findCmdSent(n) == NULL)
+      canResend = false;
+  }
+
+  if (canResend)
+  {
+    cmdRetryInfo.last_request = lineNumber;
+    cmdRetryInfo.swallow = lastSent - lineNumber;  // gcodes on the way after the requested one
+    cmdRetryInfo.resend_next = lineNumber;
+    cmdRetryInfo.resend_last = lastSent;
     cmdRetryInfo.retry = true;
+    cmdRetryInfo.resent_count++;  // recovered: no popup (the "Error:" message of the mainboard is not shown either)
+
+    return;
   }
+
+  // not recoverable (gcode not in the buffer or maximum number of retry attempts reached): a gcode is lost. Reset the
+  // line number with M110 just to try to avoid further retransmission requests for the same line number or for any out
+  // of synch command already sent to the mainboard, and tell the user
+  if (getCmdLineNumberBase() != lineNumber)  // if notification not already displayed for the same line number
+  {
+    char msgText[MAX_MSG_LENGTH];
+
+    snprintf(msgText, MAX_MSG_LENGTH, "Line %lu could not be resent to the printer (a gcode was lost)", lineNumber);
+
+    addNotification(DIALOG_TYPE_ERROR, "Transmission error", msgText, true);
+  }
+
+  cmdRetryInfo.retry = false;
+  cmdRetryInfo.swallow = 0;
+  cmdRetryInfo.last_request = 0;
+
+  setCmdLineNumberBase(lineNumber);  // set base line number of next command sent by the TFT to the requested line number
+
+  CMD cmd;
+
+  sprintf(cmd, "M110 N%lu", lineNumber);
+
+  sendEmergencyCmd(cmd);  // immediately send M110 command to set new base line number on mainboard
 }
 
 // check if the received gcode is an emergency command or not

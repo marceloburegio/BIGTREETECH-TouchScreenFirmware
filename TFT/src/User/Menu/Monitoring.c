@@ -66,7 +66,7 @@ void menuMonitoring(void)
       sprintf(str, "%d   ", getCmdQueueCount());
       GUI_DispString(18 * BYTE_WIDTH, ICON_START_Y,                         (uint8_t *) str);
 
-      sprintf(str, "%d (lost %u)   ", infoHost.tx_count, infoHost.lost_ok_count);  // released lost "ok"s
+      sprintf(str, "%d lost:%u resent:%u   ", infoHost.tx_count, infoHost.lost_ok_count, getCmdResentCount());  // lost "ok"s, resends
       GUI_DispString(18 * BYTE_WIDTH, ICON_START_Y + 1 * (BYTE_HEIGHT + 4), (uint8_t *) str);
 
       sprintf(str, "%d   ", infoHost.tx_slots);

@@ -9,7 +9,7 @@ extern "C" {
 #include <stdint.h>
 #include <Mainboard_CmdHandler.h>  // for CMD
 
-#define NO_LINE_NUMBER 0xFFFFFFFF;                     // no processed line number
+#define NO_LINE_NUMBER 0xFFFFFFFF                      // no processed line number (no trailing ';': usable in expressions)
 
 uint32_t getCmdLineNumberOk(void);                     // get line number of last command properly processed by mainboard
 void setCmdLineNumberOk(const uint32_t lineNumber);    // set line number of last command properly processed by mainboard
