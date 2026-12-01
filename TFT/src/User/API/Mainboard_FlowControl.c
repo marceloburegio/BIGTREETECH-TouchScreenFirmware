@@ -7,7 +7,14 @@ PRIORITY_COUNTER priorityCounter;
 HOST infoHost;
 MENU infoMenu;
 
-static bool InfoHost_HandleAckTimeout(void);  // forward declaration
+typedef enum
+{
+  ACK_NO_TIMEOUT = 0,
+  ACK_TIMED_OUT,  // the printer stopped talking with a gcode pending
+  ACK_OK_LOST,    // the printer kept talking, but the "ok" of a pending gcode never arrived
+} ACK_TIMEOUT_TYPE;
+
+static ACK_TIMEOUT_TYPE InfoHost_HandleAckTimeout(void);  // forward declaration
 
 static inline void resetInfoQueries(void)
 {
@@ -60,11 +67,19 @@ void loopBackEnd(void)
     return;
 
   // handle ACK message timeout
-  if (InfoHost_HandleAckTimeout())  // if ACK message timeout, unlock any pending query waiting for an update
+  switch (InfoHost_HandleAckTimeout())  // if ACK message timeout, unlock any pending query waiting for an update
   {
-    addNotification(DIALOG_TYPE_ERROR, "ACK timed out", "Pending gcode released", true);
+    case ACK_TIMED_OUT:
+      addNotification(DIALOG_TYPE_ERROR, "ACK timed out", "Pending gcode released", true);
+      resetPendingQueries();
+      break;
 
-    resetPendingQueries();
+    case ACK_OK_LOST:  // nothing for the user to do: released silently, counted in the Monitoring menu
+      resetPendingQueries();
+      break;
+
+    default:
+      break;
   }
 
   // handle heating timeout
@@ -190,11 +205,13 @@ void loopProcessAndGUI(void)
   }
 }
 
-// handle ACK message timeout, if any. Return "true" if ACK message timed out
-static bool InfoHost_HandleAckTimeout(void)
+// handle ACK message timeout, if any, releasing the pending gcode
+static ACK_TIMEOUT_TYPE InfoHost_HandleAckTimeout(void)
 {
+  ACK_TIMEOUT_TYPE type = ACK_TIMED_OUT;
+
   if (infoHost.tx_count == 0)  // no pending gcode
-    return false;
+    return ACK_NO_TIMEOUT;
 
   if (OS_GetTimeMs() - infoHost.rx_timestamp < ACK_TIMEOUT)  // the printer is talking...
   {
@@ -204,16 +221,17 @@ static bool InfoHost_HandleAckTimeout(void)
     // processing, please wait..." for minutes after a print). Marlin sends "busy:" every 2 s while it works on a
     // gcode (HOST_KEEPALIVE_FEATURE), so no "ok" and no "busy:" for ACK_LOST_TIMEOUT means the "ok" was lost.
     if (OS_GetTimeMs() - infoHost.rx_progress_timestamp < ACK_LOST_TIMEOUT)
-      return false;
+      return ACK_NO_TIMEOUT;
 
     infoHost.lost_ok_count++;
+    type = ACK_OK_LOST;
   }
 
   infoHost.rx_timestamp = infoHost.rx_ok_timestamp = OS_GetTimeMs();  // update timestamp
 
   InfoHost_HandleAckOk(HOST_SLOTS_GENERIC_OK);  // release pending gcode
 
-  return true;
+  return type;
 }
 
 void InfoHost_Init(bool isConnected)

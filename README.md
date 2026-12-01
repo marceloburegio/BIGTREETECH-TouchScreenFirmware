@@ -97,7 +97,8 @@ for the details and the measurements.
 - The file list draws the page first and the thumbnails afterwards, and each thumbnail row goes to the LCD in a single
   window (it used to be one window per pixel). A page of 5 files on a TFT35 V3 went from ~610 ms (PNG) to ~186 ms
   (QOI).
-- `config.ini`: `files_thumbnail:0` turns off the thumbnails in the file list (the Printing menu keeps its preview).
+- `config.ini`: `files_thumbnail:0` turns off the thumbnails in the file list.
+- The Babystep button of the Printing menu keeps its icon (upstream replaced it with the model thumbnail).
 
 ### Heating Window
 
@@ -122,8 +123,9 @@ The fonts and icons of the window are in **`ui_assets.bin`**, which must be on t
 - A pending Marlin host prompt (e.g. "Purge more / Continue" at the end of `M701`) is shown again when the screen is
   touched, instead of a reminder that hid it.
 - A gcode whose `ok` never arrives is released after 30 s without `ok` and without `busy:` from the printer. Before,
-  temperature auto report kept the TFT from ever timing out, and menus could stay blocked for good. The Monitoring
-  menu shows how many were released ("Pending gcodes: N (lost M)").
+  temperature auto report kept the TFT from ever timing out, and menus could stay blocked for good. It is released
+  silently; the Monitoring menu shows how many were released ("Pending gcodes: N (lost M)"). `command_checksum:1` in
+  `config.ini` makes Marlin ask for a resend of a corrupted line, which avoids most losses.
 - The Load/Unload menu blocks only what it must: Back, heat, cooldown and the temperature work even while another
   gcode is pending.
 

@@ -517,7 +517,7 @@ void menuPrinting(void)
   if (lastPrinting == true)
   {
     setPauseResumeIcon(&printingItems, lastPause);
-    printingItems.items[KEY_ICON_5].icon = (infoFile.source < FS_ONBOARD_MEDIA && isPrintModelIcon()) ? ICON_PREVIEW : ICON_BABYSTEP;
+    printingItems.items[KEY_ICON_5].icon = ICON_BABYSTEP;  // the model thumbnail used to replace this button's icon
   }
   else  // returned to this menu after print was done or aborted
   {

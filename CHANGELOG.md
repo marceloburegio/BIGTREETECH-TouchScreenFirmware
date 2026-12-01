@@ -11,7 +11,10 @@ the onboard SD card. Also built, but not tested on hardware: `BIGTREE_TFT35_V3_0
 ### Thumbnails
 
 - **PNG thumbnails enabled by default** (`THUMBNAIL_PARSER 2` in `Configuration.h`): the thumbnails written by
-  PrusaSlicer, OrcaSlicer and Cura are shown in the file list and in the Printing menu.
+  PrusaSlicer, OrcaSlicer and Cura are shown in the file list.
+- **The Babystep button of the Printing menu keeps its icon.** Upstream replaced it with the model thumbnail when
+  printing from the TFT media (the button still opened Babystep), which only showed up once the thumbnails were
+  enabled. A dedicated thumbnail area in the Printing menu is planned.
 - **QOI thumbnails** (`; thumbnail_QOI begin WxH LEN`, [QOI specification 1.0](https://qoiformat.org)): new decoder,
   tried before PNG. QOI decodes about 4x faster than PNG on the TFT35 V3. In PrusaSlicer:
   *Printer Settings > General > Firmware > G-code thumbnails* = `95x95/QOI`.
@@ -25,8 +28,7 @@ the onboard SD card. Also built, but not tested on hardware: `BIGTREE_TFT35_V3_0
   - the decoders (base64, inflate, PNG unfilter, QOI) are compiled with `-O2`; the rest stays `-Os`.
 
   Measured on a TFT35 V3, page of 5 files: ~610 ms with PNG before, ~186 ms with QOI after.
-- **New `config.ini` key** `files_thumbnail` (0/1): disables the thumbnails in the file list (the Printing menu
-  preview is not affected). `PARA_SIGN` and `CONFIG_FLASH_SIGN` changed, so the settings are reset once: copy
+- **New `config.ini` key** `files_thumbnail` (0/1): disables the thumbnails in the file list. `PARA_SIGN` and `CONFIG_FLASH_SIGN` changed, so the settings are reset once: copy
   `config.ini` to the SD card together with the firmware.
 - pngle: gamma correction compiled out (`PNGLE_NO_GAMMA_CORRECTION`). It never ran (nothing calls
   `pngle_set_display_gamma()`) but pulled `pow()`/`floor()` in double precision into the build: 5 KB less flash,
@@ -51,8 +53,10 @@ Two causes, both fixed:
   offers to send "Continue" (`M876 S1` + `M108`).
 - **Lost `ok`.** A gcode whose `ok` was lost stayed pending forever: the ACK timeout only fired after 15 s without
   receiving anything, which never happens with temperature auto report. A pending gcode with no `ok` and no
-  `busy:` for 30 s (`ACK_LOST_TIMEOUT`) is now released. The Monitoring menu shows the count
-  ("Pending gcodes: N (lost M)").
+  `busy:` for 30 s (`ACK_LOST_TIMEOUT`) is now released, silently: there is nothing for the user to do. The
+  Monitoring menu shows the count ("Pending gcodes: N (lost M)"). The "ACK timed out" notification is kept, as
+  upstream, for a printer that sends nothing for 15 s. To avoid losing gcodes on a noisy line, enable
+  `command_checksum` in `config.ini`: Marlin then asks for a resend of a corrupted or missing line.
 - The Load/Unload menu no longer blocks Back, heat, cooldown, nozzle selection or the temperature while an
   unrelated gcode is pending (e.g. right after a print). It still shows the reminder while its own load/unload is
   running or a Marlin prompt is pending.
@@ -142,7 +146,7 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
 | | Flash | RAM |
 |---|---|---|
 | Vx.x.28 (default `Configuration.h`) | 197,108 B (78.9%) | 20,044 B (15.3%) |
-| This fork | 221,408 B (88.6%) | 65,164 B (49.7%) |
+| This fork | 221,392 B (88.6%) | 65,164 B (49.7%) |
 
 Most of the extra RAM comes from enabling the PNG parser: the pngle decoder keeps a static 43.9 KB state with the
 32 KB inflate dictionary.
