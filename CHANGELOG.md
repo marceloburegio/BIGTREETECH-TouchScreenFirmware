@@ -174,6 +174,8 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   height) was cleared with the menu background color and the title only repainted the height of its text, leaving
   bands of the menu color above and below the title. Not visible with the official themes (both colors are black).
   The area is now cleared with the title background color.
+- **Busy indicator drawn past the right edge:** the dot (radius 3) was centered at `LCD_WIDTH - 3`, so its last
+  column fell outside the LCD. It is now centered at `LCD_WIDTH - 4`, mirroring the notification dot on the left.
 
 ### Documentation
 

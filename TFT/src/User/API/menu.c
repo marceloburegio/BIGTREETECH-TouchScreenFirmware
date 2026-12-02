@@ -569,7 +569,7 @@ static struct
   uint8_t r;
   SYS_STATUS status;
   uint32_t time;
-} busySign = {LCD_WIDTH - 3, 3, 3, SYS_STATUS_BUSY, 0};
+} busySign = {LCD_WIDTH - 4, 3, 3, SYS_STATUS_BUSY, 0};  // x + r must stay inside the LCD (mirrors the notification dot at x = 3)
 
 SYS_STATUS getReminderStatus(void)
 {
