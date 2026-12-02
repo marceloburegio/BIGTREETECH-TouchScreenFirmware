@@ -170,6 +170,10 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   that is zero, negative (top-down BMP, not supported) or larger than the LCD is reported as "BMP file not valid".
 - **Icon update:** before drawing the first icon, the area of the previous image (the full-screen logo) was cleared
   starting at the icon position, 68 rows past the bottom of the LCD. The cleared area is now clipped to the LCD.
+- **Bands in the title bar after a toast:** when a toast notification went away, its area (most of the title bar
+  height) was cleared with the menu background color and the title only repainted the height of its text, leaving
+  bands of the menu color above and below the title. Not visible with the official themes (both colors are black).
+  The area is now cleared with the title background color.
 
 ### Documentation
 

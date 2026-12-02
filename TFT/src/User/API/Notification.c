@@ -137,8 +137,12 @@ void loopToast(void)
     _toastRunning = false;
     _toastAvailable = false;
 
+    // the toast is drawn over the title bar: clear it with the title background color, not the menu background
+    // color (menuDrawTitle repaints only the height of the title text)
+    GUI_SetBkColor(infoSettings.title_bg_color);
     GUI_ClearPrect(&toastIconRect);
     GUI_ClearPrect(&toastRect);
+    GUI_RestoreColorDefault();
     menuDrawTitle();
   }
 }
