@@ -176,6 +176,10 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   The area is now cleared with the title background color.
 - **Busy indicator drawn past the right edge:** the dot (radius 3) was centered at `LCD_WIDTH - 3`, so its last
   column fell outside the LCD. It is now centered at `LCD_WIDTH - 4`, mirroring the notification dot on the left.
+- **`Layer Left N` / `Data Left N` without the total** (M117 in the G-code and `//action:notification` from the
+  printer): the missing value after `/` (`-0.5`, which became 0 in an `int32_t`) replaced the known total, so the
+  layer count disappeared from the Printing menu and the progress jumped to 100%. The total is now updated only when
+  it is given.
 
 ### Documentation
 

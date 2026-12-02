@@ -300,7 +300,7 @@ static inline void hostActionCommands(void)
     // there would be hundreds of toasts and a full notification list.
     if (strncmp(&ack_cache[index], "Heat Soak", 9) == 0)
     {
-      // ignorado de proposito
+      // ignored on purpose
     }
     else if (ack_continue_seen("Time Left"))  // parsing printing time left
     {
@@ -310,13 +310,20 @@ static inline void hostActionCommands(void)
     else if (ack_continue_seen("Layer Left"))  // parsing printing layer left
     {
       // format: "Layer Left <XXXX>/<YYYY>" (e.g. "Layer Left 51/940")
+      float layerCount = ack_second_value();  // -0.5 if there is no "/"
+
       setPrintLayerNumber(ack_value());
-      setPrintLayerCount(ack_second_value());
+
+      if (layerCount > 0)  // keep the known layer count if only the layer number is given
+        setPrintLayerCount(layerCount);
     }
     else if (ack_continue_seen("Data Left"))  // parsing printing data left
     {
       // format: "Data Left <XXXX>/<YYYY>" (e.g. "Data Left 123/12345")
-      setPrintProgressData(ack_value(), ack_second_value());
+      float dataSize = ack_second_value();  // -0.5 if there is no "/"
+
+      if (dataSize > 0)  // without the size, the progress would jump to 100%
+        setPrintProgressData(ack_value(), dataSize);
     }
     else
     {

@@ -437,7 +437,7 @@ static int32_t cmd_value(void)
   return strtol(&cmd_ptr[cmd_index], NULL, 10);
 }
 
-// get the int after "/", if any
+// get the int after "/", if any (0 if there is no "/")
 static int32_t cmd_second_value(void)
 {
   char * secondValue = strchr(&cmd_ptr[cmd_index], '/');
@@ -445,7 +445,7 @@ static int32_t cmd_second_value(void)
   if (secondValue != NULL)
     return strtol(secondValue + 1, NULL, 10);
 
-  return -0.5;
+  return 0;
 }
 
 // get the float after "code". Call after cmd_seen(code)
@@ -1163,13 +1163,20 @@ void sendQueueCmd(void)
           else if (cmd_seen_from(cmd_base_index, "Layer Left"))  // parsing printing layer left
           {
             // format: Layer Left <XXXX>/<YYYY> (e.g. Layer Left 51/940)
+            int32_t layerCount = cmd_second_value();
+
             setPrintLayerNumber(cmd_value());
-            setPrintLayerCount(cmd_second_value());
+
+            if (layerCount > 0)  // keep the known layer count if only the layer number is given
+              setPrintLayerCount(layerCount);
           }
           else if (cmd_seen_from(cmd_base_index, "Data Left"))  // parsing printing data left
           {
             // format: Data Left <XXXX>/<YYYY> (e.g. Data Left 123/12345)
-            setPrintProgressData(cmd_value(), cmd_second_value());
+            int32_t dataSize = cmd_second_value();
+
+            if (dataSize > 0)  // without the size, the progress would jump to 100%
+              setPrintProgressData(cmd_value(), dataSize);
           }
           else
           {
