@@ -46,6 +46,7 @@ static BMPUPDATE_STAT bmpDecode(char * bmp, uint32_t addr)
   FIL bmpFile;
   char magic[2];
   uint16_t w, h;
+  int32_t bw, bh;
   int bytePerLine;
   short bpp;
   int offset;
@@ -70,8 +71,19 @@ static BMPUPDATE_STAT bmpDecode(char * bmp, uint32_t addr)
   f_lseek(&bmpFile, 10);
   f_read(&bmpFile, &offset, sizeof(int), &mybr);
   f_lseek(&bmpFile, 18);
-  f_read(&bmpFile, &w, sizeof(int), &mybr);
-  f_read(&bmpFile, &h, sizeof(int), &mybr);
+  // width and height are 32-bit signed fields in the BMP header: read them into int32_t (reading 4 bytes
+  // into the uint16_t w/h overflowed onto the stack). A negative height (top-down BMP) is not supported
+  if (f_read(&bmpFile, &bw, sizeof(bw), &mybr) != FR_OK || mybr != sizeof(bw) ||
+      f_read(&bmpFile, &bh, sizeof(bh), &mybr) != FR_OK || mybr != sizeof(bh) ||
+      bw <= 0 || bh <= 0 || bw > LCD_WIDTH || bh > LCD_HEIGHT)
+  {
+    f_close(&bmpFile);
+
+    return BMP_INVALIDFILE;
+  }
+
+  w = bw;
+  h = bh;
   f_lseek(&bmpFile, 28);
   f_read(&bmpFile, &bpp, sizeof(short), &mybr);
 
@@ -204,7 +216,9 @@ static inline bool updateIcon(char * rootDir)
 
     GUI_ClearPrect(&labelUpdateRect);
     GUI_DispString(labelUpdateRect.x0, labelUpdateRect.y0, (uint8_t *) curBmpPath);
-    GUI_ClearRect(iconUpdateRect.x0, iconUpdateRect.y0, iconUpdateRect.x0 + lastSize.x, iconUpdateRect.y0 + lastSize.y);
+    // the size of the previous BMP is the logo's (full screen) for the first icon: clip to the LCD
+    GUI_ClearRect(iconUpdateRect.x0, iconUpdateRect.y0, MIN(iconUpdateRect.x0 + lastSize.x, LCD_WIDTH),
+                  MIN(iconUpdateRect.y0 + lastSize.y, LCD_HEIGHT));
 
     if (bmpState == BMP_SUCCESS)
     { // display bmp update success

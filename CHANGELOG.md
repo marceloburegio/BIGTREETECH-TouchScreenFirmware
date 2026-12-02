@@ -161,6 +161,16 @@ characters of a translated label are drawn as `?` (the title uses the regular fo
   window now has a fixed width in the layout, so `LY_HEATING_TITLE_RECT` no longer depends on the sample text
   (`x1` 346 -> 436; the firmware already clipped the title at that position).
 
+### Upstream bug fixes
+
+- **Icon update (`bmpDecode` in `API/boot.c`):** the BMP width and height were read with `sizeof(int)` (4 bytes)
+  into `uint16_t` variables, writing 2 bytes past each one on the stack (undefined behavior). On the GD32 build it
+  happened to work; with another compiler or a different stack layout it can corrupt the icons or hang the boot
+  during "Updating Icons". They are now read into `int32_t` (the BMP field size) and a BMP with a width or height
+  that is zero, negative (top-down BMP, not supported) or larger than the LCD is reported as "BMP file not valid".
+- **Icon update:** before drawing the first icon, the area of the previous image (the full-screen logo) was cleared
+  starting at the icon position, 68 rows past the bottom of the LCD. The cleared area is now clipped to the LCD.
+
 ### Documentation
 
 - README: new section [Differences from Upstream](README.md#differences-from-upstream), right after the table of
